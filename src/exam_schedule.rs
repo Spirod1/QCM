@@ -39,8 +39,22 @@ impl ExamSchedule {
         
         if now_ms < lobby_start { return ExamPhase::NotYet; }
         if now_ms < self.start_datetime_ms { return ExamPhase::Lobby; }
-        if now_ms < late_join_end { return ExamPhase::LateJoinAllowed; }
-        if now_ms < self.end_datetime_ms { return ExamPhase::LateJoinClosed; }
+        
+        // If late joins are allowed (late_join_minutes > 0) and we're in the late join window
+        if self.late_join_minutes > 0 && now_ms < late_join_end {
+            return ExamPhase::LateJoinAllowed;
+        }
+        
+        // If we're past late join period (or no late joins allowed) but before exam end
+        if now_ms < self.end_datetime_ms {
+            // If late joins were never allowed, it's just Running
+            if self.late_join_minutes == 0 {
+                return ExamPhase::Running;
+            }
+            // Otherwise, late joins are now closed
+            return ExamPhase::LateJoinClosed;
+        }
+        
         ExamPhase::Ended
     }
     
