@@ -159,7 +159,9 @@ const CohortsManager = {
                                         <td>${this.escapeHtml(m.username)}</td>
                                         <td>${this.escapeHtml(m.email || '-')}</td>
                                         <td>
-                                            <button onclick="CohortsManager.removeMember('${cohortId}', '${m.user_id}')" class="btn-sm btn-danger">
+                                            <button class="btn-sm btn-danger remove-member-btn" 
+                                                    data-cohort-id="${this.escapeHtml(cohortId)}" 
+                                                    data-user-id="${this.escapeHtml(m.user_id)}">
                                                 Retirer
                                             </button>
                                         </td>
@@ -170,6 +172,15 @@ const CohortsManager = {
                     </table>
                 </div>
             `, null);
+            
+            // Add event delegation for remove buttons
+            modal.addEventListener('click', (e) => {
+                if (e.target.classList.contains('remove-member-btn')) {
+                    const cohortId = e.target.dataset.cohortId;
+                    const userId = e.target.dataset.userId;
+                    this.removeMember(cohortId, userId);
+                }
+            });
         } catch (e) {
             this.showToast('Erreur: ' + e.message, 'error');
         }
@@ -340,6 +351,25 @@ const CohortsManager = {
 const RunsManager = {
     async init() {
         await this.loadRuns();
+        this.bindEvents();
+    },
+    
+    bindEvents() {
+        // Event delegation for run action buttons
+        document.addEventListener('click', (e) => {
+            if (e.target.classList.contains('run-action-btn')) {
+                const action = e.target.dataset.action;
+                const runId = e.target.dataset.runId;
+                
+                if (action === 'open') {
+                    this.openNow(runId);
+                } else if (action === 'close') {
+                    this.closeNow(runId);
+                } else if (action === 'results') {
+                    this.viewResults(runId);
+                }
+            }
+        });
     },
     
     async loadRuns() {
@@ -387,16 +417,22 @@ const RunsManager = {
                             </td>
                             <td>
                                 ${r.status === 'SCHEDULED' ? `
-                                    <button onclick="RunsManager.openNow('${r.run_id}')" class="btn-sm btn-success">
+                                    <button class="btn-sm btn-success run-action-btn" 
+                                            data-action="open" 
+                                            data-run-id="${this.escapeHtml(r.run_id)}">
                                         ▶️ Ouvrir maintenant
                                     </button>
                                 ` : ''}
                                 ${r.status === 'OPEN' ? `
-                                    <button onclick="RunsManager.closeNow('${r.run_id}')" class="btn-sm btn-warning">
+                                    <button class="btn-sm btn-warning run-action-btn" 
+                                            data-action="close" 
+                                            data-run-id="${this.escapeHtml(r.run_id)}">
                                         ⏹️ Fermer
                                     </button>
                                 ` : ''}
-                                <button onclick="RunsManager.viewResults('${r.run_id}')" class="btn-sm">
+                                <button class="btn-sm run-action-btn" 
+                                        data-action="results" 
+                                        data-run-id="${this.escapeHtml(r.run_id)}">
                                     📊 Résultats
                                 </button>
                             </td>

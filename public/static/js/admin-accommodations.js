@@ -10,7 +10,7 @@ const AccommodationsEditor = {
             
             this.showModal(userId, data);
         } catch (e) {
-            alert('Erreur lors du chargement des aménagements: ' + e.message);
+            this.showToast('Erreur lors du chargement des aménagements: ' + e.message, 'error');
         }
     },
     

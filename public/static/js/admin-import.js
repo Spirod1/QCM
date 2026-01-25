@@ -271,6 +271,22 @@ const QcmImport = {
         const div = document.createElement('div');
         div.textContent = text;
         return div.innerHTML;
+    },
+    
+    showError(message) {
+        const toast = document.createElement('div');
+        toast.className = 'toast toast-error';
+        toast.textContent = 'Erreur: ' + message;
+        document.body.appendChild(toast);
+        
+        setTimeout(() => {
+            toast.classList.add('show');
+        }, 10);
+        
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 300);
+        }, 5000);
     }
 };
 
@@ -292,7 +308,7 @@ const QcmExport = {
             a.download = `qcm_${examVersionId}.${format}`;
             a.click();
         } catch (e) {
-            alert('Erreur lors de l\'export: ' + e.message);
+            this.showError(e.message);
         }
     },
     

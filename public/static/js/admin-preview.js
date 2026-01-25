@@ -19,7 +19,7 @@ const QcmPreview = {
             
             this.render();
         } catch (e) {
-            alert('Erreur lors du chargement de l\'aperçu: ' + e.message);
+            this.showError('Erreur lors du chargement de l\'aperçu: ' + e.message);
         }
     },
     
@@ -176,5 +176,22 @@ const QcmPreview = {
         const div = document.createElement('div');
         div.textContent = text;
         return div.innerHTML;
+    },
+    
+    showError(message) {
+        // Create a toast-like error notification
+        const toast = document.createElement('div');
+        toast.className = 'toast toast-error';
+        toast.textContent = message;
+        document.body.appendChild(toast);
+        
+        setTimeout(() => {
+            toast.classList.add('show');
+        }, 10);
+        
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 300);
+        }, 5000);
     }
 };
