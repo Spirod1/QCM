@@ -81,7 +81,14 @@ pub async fn post_upload_media(
     let mut content_type: Option<String> = None;
 
     while let Some(field) = multipart.next_field().await.map_err(|e| {
-        AppError::new(StatusCode::BAD_REQUEST, "invalid_multipart", format!("Invalid multipart data: {}", e))
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "MEDIA_INVALID_MULTIPART",
+            "Données multipart invalides"
+        ).with_details(serde_json::json!({
+            "error": e.to_string(),
+            "solution": "Vérifiez que le fichier est correctement encodé"
+        }))
     })? {
         let field_name = field.name().unwrap_or("").to_string();
         
@@ -90,7 +97,14 @@ pub async fn post_upload_media(
             content_type = field.content_type().map(|s| s.to_string());
             
             let data = field.bytes().await.map_err(|e| {
-                AppError::new(StatusCode::BAD_REQUEST, "read_error", format!("Failed to read file data: {}", e))
+                AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "MEDIA_READ_ERROR",
+                    "Échec de lecture des données du fichier"
+                ).with_details(serde_json::json!({
+                    "error": e.to_string(),
+                    "solution": "Réessayez l'upload du fichier"
+                }))
             })?;
             
             file_data = Some(data.to_vec());
@@ -99,29 +113,67 @@ pub async fn post_upload_media(
 
     // Validate file data
     let file_data = file_data.ok_or_else(|| {
-        AppError::new(StatusCode::BAD_REQUEST, "no_file", "No file provided")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "MEDIA_NO_FILE",
+            "Aucun fichier fourni"
+        ).with_details(serde_json::json!({
+            "solution": "Veuillez sélectionner un fichier à uploader"
+        }))
     })?;
 
     let filename = filename.ok_or_else(|| {
-        AppError::new(StatusCode::BAD_REQUEST, "no_filename", "No filename provided")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "MEDIA_NO_FILENAME",
+            "Nom de fichier manquant"
+        ).with_details(serde_json::json!({
+            "solution": "Le fichier doit avoir un nom"
+        }))
     })?;
 
     let content_type = content_type.ok_or_else(|| {
-        AppError::new(StatusCode::BAD_REQUEST, "no_content_type", "No content type provided")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "MEDIA_NO_CONTENT_TYPE",
+            "Type de contenu manquant"
+        ).with_details(serde_json::json!({
+            "solution": "Le type de fichier n'a pas pu être détecté"
+        }))
     })?;
 
     // Determine media type
     let media_type = get_media_type(&content_type).ok_or_else(|| {
-        AppError::new(StatusCode::BAD_REQUEST, "unsupported_type", format!("Unsupported content type: {}", content_type))
+        let supported_types = "Images (PNG, JPG, GIF, WebP, SVG), Vidéos (MP4, WebM, OGG), Audio (MP3, WAV, OGG)";
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "MEDIA_UNSUPPORTED",
+            format!("Type de fichier non supporté: {}", content_type)
+        ).with_details(serde_json::json!({
+            "content_type": content_type,
+            "supported_types": supported_types,
+            "solution": format!("Utilisez un des formats supportés: {}", supported_types)
+        }))
     })?;
 
     // Check file size
     let max_size = get_max_size(media_type);
     if file_data.len() > max_size {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "file_too_large", format!(
-            "File too large. Max size for {}: {} bytes",
-            media_type, max_size
-        )));
+        let size_mb = (file_data.len() as f64) / (1024.0 * 1024.0);
+        let max_mb = (max_size as f64) / (1024.0 * 1024.0);
+        
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "MEDIA_TOO_LARGE",
+            format!("Fichier trop volumineux: {:.1} MB", size_mb)
+        ).with_details(serde_json::json!({
+            "file_size_bytes": file_data.len(),
+            "file_size_mb": format!("{:.1}", size_mb),
+            "max_size_bytes": max_size,
+            "max_size_mb": format!("{:.0}", max_mb),
+            "media_type": media_type,
+            "solution": format!("Taille maximum pour {}: {} MB", media_type, max_mb as i32)
+        })));
     }
 
     // Generate media ID
