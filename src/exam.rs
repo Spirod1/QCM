@@ -2989,6 +2989,143 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
             if pts > weight_milli { pts = weight_milli; }
             Ok(pts)
         }
+        "ORD" => {
+            // Ordering: partial credit based on correct positions
+            let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+            let correct_ids: Vec<String> = correct
+                .get("ord_ordered_ids")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_else(|| Vec::new());
+            if correct_ids.is_empty() {
+                return Ok(0);
+            }
+            
+            let student_ids: Vec<String> = student_ans
+                .get("ordered_ids")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_else(|| Vec::new());
+            
+            // Count correct positions
+            let correct_positions = correct_ids.iter()
+                .zip(student_ids.iter())
+                .filter(|(a, b)| a == b)
+                .count() as i64;
+            
+            let partial_score = (correct_positions * weight_milli) / correct_ids.len() as i64;
+            Ok(partial_score)
+        }
+        "SHORT" => {
+            // Short answer: exact match with optional case-insensitive and trim
+            let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+            let accepted_answers: Vec<String> = correct
+                .get("short_accepted_answers")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_else(|| Vec::new());
+            let case_sensitive = correct.get("short_case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+            let trim_whitespace = correct.get("short_trim_whitespace").and_then(|v| v.as_bool()).unwrap_or(true);
+            
+            let student_text = student_ans.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let normalized = if trim_whitespace { student_text.trim() } else { student_text };
+            
+            let is_correct = accepted_answers.iter().any(|accepted| {
+                if case_sensitive {
+                    accepted == normalized
+                } else {
+                    accepted.to_lowercase() == normalized.to_lowercase()
+                }
+            });
+            
+            Ok(if is_correct { weight_milli } else { 0 })
+        }
+        "MATCH" => {
+            // Matching: partial credit based on correct pairs
+            let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+            let correct_pairs = correct.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            if correct_pairs.is_empty() {
+                return Ok(0);
+            }
+            
+            let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            
+            let correct_count = correct_pairs.iter()
+                .filter(|cp| {
+                    let left_id = cp.get("left_id").and_then(|v| v.as_str()).unwrap_or("");
+                    let right_id = cp.get("right_id").and_then(|v| v.as_str()).unwrap_or("");
+                    student_pairs.iter().any(|sp| {
+                        sp.get("left_id").and_then(|v| v.as_str()).unwrap_or("") == left_id &&
+                        sp.get("right_id").and_then(|v| v.as_str()).unwrap_or("") == right_id
+                    })
+                })
+                .count() as i64;
+            
+            let partial_score = (correct_count * weight_milli) / correct_pairs.len() as i64;
+            Ok(partial_score)
+        }
+        "FILL" => {
+            // Fill in the blank: all blanks must be correct
+            let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+            let correct_blanks = correct.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            if correct_blanks.is_empty() {
+                return Ok(0);
+            }
+            
+            let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            if student_blanks.len() != correct_blanks.len() {
+                return Ok(0);
+            }
+            
+            let mut correct_count = 0i64;
+            for (idx, correct_blank) in correct_blanks.iter().enumerate() {
+                let accepted_answers: Vec<String> = correct_blank
+                    .get("accepted_answers")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .unwrap_or_else(|| Vec::new());
+                let case_sensitive = correct_blank.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+                
+                if let Some(student_blank) = student_blanks.get(idx) {
+                    let student_text = student_blank.get("value").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    
+                    let is_correct = accepted_answers.iter().any(|accepted| {
+                        if case_sensitive {
+                            accepted == student_text
+                        } else {
+                            accepted.to_lowercase() == student_text.to_lowercase()
+                        }
+                    });
+                    
+                    if is_correct {
+                        correct_count += 1;
+                    }
+                }
+            }
+            
+            // Partial credit based on correct blanks
+            let partial_score = (correct_count * weight_milli) / correct_blanks.len() as i64;
+            Ok(partial_score)
+        }
+        "NUMERIC" => {
+            // Numeric: check if within tolerance
+            let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+            let correct_value = correct.get("numeric_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let tolerance = correct.get("numeric_tolerance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let tolerance_type = correct.get("numeric_tolerance_type").and_then(|v| v.as_str()).unwrap_or("Absolute");
+            
+            let student_value = student_ans.get("value").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            if student_value.is_nan() {
+                return Ok(0);
+            }
+            
+            let is_correct = match tolerance_type {
+                "Percentage" => (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0),
+                _ => (student_value - correct_value).abs() <= tolerance,
+            };
+            
+            Ok(if is_correct { weight_milli } else { 0 })
+        }
         _ => Ok(0),
     }
 }
