@@ -22,6 +22,7 @@ mod pack;
 mod randomize;
 mod training;
 mod util;
+mod sso;
 
 use anyhow::{Context, Result};
 use axum::routing::{get, post};
@@ -266,6 +267,7 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         // feature routers
         .merge(mfa::router())
         .merge(access_links::router())
+        .merge(sso::router())
         .merge(exam::router())
         .merge(training::router())
         .merge(
