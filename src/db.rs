@@ -130,7 +130,7 @@ pub fn run_migrations(pool: &DbPool, migrations_dir: &Path) -> Result<()> {
     // Idempotency cleanup (best-effort) once per process: keep last 24h.
     if !IDEMPOTENCY_CLEANED.swap(true, Ordering::SeqCst) {
         let cutoff = crate::util::now_ms() - 24 * 60 * 60 * 1000;
-        let _ = conn.execute("DELETE FROM idempotency WHERE created_at_ms < ?1", params![cutoff]);
+        let _ = c.execute("DELETE FROM idempotency WHERE created_at_ms < ?1", params![cutoff]);
     }
 
     Ok(())

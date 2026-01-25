@@ -1562,7 +1562,7 @@ pub async fn put_user_accommodations(
     tx.commit().map_err(internal_err)?;
 
     // Fetch updated values
-    let accommodations = get_accommodations(&mut crate::db::conn(&state.db).map_err(internal_err)?, user_id)?;
+    let accommodations = get_accommodations(&mut conn, user_id)?;
 
     Ok(Json(UserAccommodationsResponse {
         ok: true,
