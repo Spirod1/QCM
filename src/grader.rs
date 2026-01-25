@@ -691,7 +691,14 @@ pub async fn get_analytics(
                 }
                 
                 match tolerance_type {
-                    "Percentage" => (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0),
+                    "Percentage" => {
+                        // Avoid division by zero: if correct_value is 0, use absolute tolerance
+                        if correct_value.abs() < 1e-10 {
+                            (student_value - correct_value).abs() <= tolerance
+                        } else {
+                            (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0)
+                        }
+                    },
                     _ => (student_value - correct_value).abs() <= tolerance,
                 }
             }
