@@ -1,0 +1,475 @@
+/* Apple Design System for QCM Platform */
+
+:root {
+  /* Couleurs Apple */
+  --apple-blue: #007AFF;
+  --apple-green: #34C759;
+  --apple-red: #FF3B30;
+  --apple-orange: #FF9500;
+  --apple-gray: #8E8E93;
+  
+  /* Backgrounds */
+  --bg-primary: #FFFFFF;
+  --bg-secondary: #F2F2F7;
+  
+  /* Typography */
+  --font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+  
+  /* Spacing 8pt grid */
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  
+  /* Border radius */
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  
+  /* Shadows */
+  --shadow-card: 0 2px 8px rgba(0,0,0,0.08);
+  
+  /* Transitions */
+  --transition-normal: 250ms ease;
+}
+
+/* Dark mode auto */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-primary: #000000;
+    --bg-secondary: #1C1C1E;
+  }
+}
+
+/* Boutons Apple */
+.btn {
+  font-family: var(--font-family);
+  font-weight: 600;
+  padding: 14px 28px;
+  border-radius: 22px;
+  border: none;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.btn-primary {
+  background: var(--apple-blue);
+  color: white;
+}
+
+.btn-primary:hover {
+  transform: scale(1.02);
+}
+
+.btn-success {
+  background: var(--apple-green);
+  color: white;
+}
+
+.btn-success:hover {
+  transform: scale(1.02);
+}
+
+.btn-danger {
+  background: var(--apple-red);
+  color: white;
+}
+
+.btn-danger:hover {
+  transform: scale(1.02);
+}
+
+.btn-warning {
+  background: var(--apple-orange);
+  color: white;
+}
+
+.btn-warning:hover {
+  transform: scale(1.02);
+}
+
+.btn-secondary {
+  background: var(--apple-gray);
+  color: white;
+}
+
+.btn-secondary:hover {
+  transform: scale(1.02);
+}
+
+/* Cartes */
+.card {
+  background: var(--bg-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-lg);
+}
+
+/* Typography */
+body {
+  font-family: var(--font-family);
+}
+
+/* Toast Notifications */
+.toast-container {
+  position: fixed;
+  top: var(--space-md);
+  right: var(--space-md);
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.toast {
+  background: var(--bg-primary);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-md);
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-width: 300px;
+  animation: slideIn 0.3s ease;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.toast.toast-success {
+  border-left: 4px solid var(--apple-green);
+}
+
+.toast.toast-error {
+  border-left: 4px solid var(--apple-red);
+}
+
+.toast.toast-warning {
+  border-left: 4px solid var(--apple-orange);
+}
+
+.toast.toast-info {
+  border-left: 4px solid var(--apple-blue);
+}
+
+.toast-icon {
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.toast-message {
+  flex-grow: 1;
+  font-size: 14px;
+}
+
+/* Modal Error */
+.error-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.error-modal {
+  background: var(--bg-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+  max-width: 500px;
+  width: 90%;
+  padding: var(--space-lg);
+}
+
+.error-modal-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.error-modal-icon {
+  font-size: 32px;
+}
+
+.error-modal-title {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.error-modal-message {
+  font-size: 14px;
+  margin-bottom: var(--space-md);
+  color: var(--apple-gray);
+}
+
+.error-modal-solution {
+  background: var(--bg-secondary);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+  margin-bottom: var(--space-md);
+  font-size: 13px;
+}
+
+.error-modal-code {
+  font-size: 12px;
+  color: var(--apple-gray);
+  margin-bottom: var(--space-md);
+}
+
+.error-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Media Upload Drag & Drop */
+.media-upload-zone {
+  border: 2px dashed var(--apple-gray);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+  text-align: center;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.media-upload-zone.dragging {
+  border-color: var(--apple-blue);
+  background: rgba(0, 122, 255, 0.05);
+}
+
+.media-upload-zone:hover {
+  border-color: var(--apple-blue);
+}
+
+.media-upload-icon {
+  font-size: 48px;
+  margin-bottom: var(--space-md);
+}
+
+.media-upload-text {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: var(--space-sm);
+}
+
+.media-upload-hint {
+  font-size: 13px;
+  color: var(--apple-gray);
+}
+
+.media-preview {
+  margin-top: var(--space-md);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.media-preview img,
+.media-preview video {
+  max-width: 100%;
+  display: block;
+}
+
+.upload-progress {
+  margin-top: var(--space-md);
+}
+
+.progress-bar {
+  width: 100%;
+  height: 8px;
+  background: var(--bg-secondary);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--apple-blue);
+  transition: width 0.3s ease;
+}
+
+/* Media Players */
+.audio-player,
+.video-player {
+  background: var(--bg-primary);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+}
+
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.player-button {
+  background: var(--apple-blue);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.player-button:hover {
+  transform: scale(1.1);
+}
+
+.player-progress {
+  flex-grow: 1;
+  height: 4px;
+  background: var(--bg-secondary);
+  border-radius: 2px;
+  cursor: pointer;
+  position: relative;
+}
+
+.player-progress-fill {
+  height: 100%;
+  background: var(--apple-blue);
+  border-radius: 2px;
+  transition: width 0.1s linear;
+}
+
+.player-time {
+  font-size: 12px;
+  color: var(--apple-gray);
+  min-width: 80px;
+  text-align: right;
+}
+
+/* QCM Editor Layout */
+.qcm-editor {
+  display: grid;
+  grid-template-columns: 250px 1fr 300px;
+  gap: var(--space-md);
+  min-height: 600px;
+}
+
+.qcm-editor-left {
+  background: var(--bg-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-md);
+  overflow-y: auto;
+}
+
+.qcm-editor-center {
+  background: var(--bg-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-lg);
+  overflow-y: auto;
+}
+
+.qcm-editor-right {
+  background: var(--bg-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-md);
+  overflow-y: auto;
+}
+
+.question-list-item {
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-sm);
+  cursor: move;
+  transition: all var(--transition-normal);
+  border: 1px solid transparent;
+}
+
+.question-list-item:hover {
+  background: var(--bg-secondary);
+}
+
+.question-list-item.active {
+  border-color: var(--apple-blue);
+  background: rgba(0, 122, 255, 0.05);
+}
+
+.question-type-selector {
+  display: flex;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.question-type-button {
+  flex: 1;
+  padding: var(--space-sm);
+  border: 1px solid var(--apple-gray);
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.question-type-button.active {
+  border-color: var(--apple-blue);
+  background: rgba(0, 122, 255, 0.05);
+}
+
+.answer-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  margin-bottom: var(--space-sm);
+}
+
+.answer-checkbox {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.answer-input {
+  flex-grow: 1;
+  border: none;
+  background: transparent;
+  font-family: var(--font-family);
+  font-size: 14px;
+  outline: none;
+}
+
+.answer-delete {
+  background: var(--apple-red);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .qcm-editor {
+    grid-template-columns: 1fr;
+  }
+  
+  .qcm-editor-left,
+  .qcm-editor-right {
+    display: none;
+  }
+}
