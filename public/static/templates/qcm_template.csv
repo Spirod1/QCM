@@ -1,0 +1,4 @@
+question_id,qtype,stem,choice_a,choice_b,choice_c,choice_d,choice_e,correct_answer,explanation,tags,weight_milli
+q1,SCQ,"Quelle est la capitale de la France ?","Paris","Londres","Berlin","Madrid","","A","Paris est la capitale de la France depuis le Moyen Âge.","géographie;europe",1000
+q2,MCQ,"Quels pays sont en Europe ?","France","Japon","Allemagne","Brésil","Italie","A,C,E","La France, l'Allemagne et l'Italie sont des pays européens.","géographie;europe",1500
+q3,TF,"Le soleil est une étoile","Vrai","Faux","","","","TRUE","Le soleil est bien une étoile de type naine jaune.","astronomie;sciences",1000
