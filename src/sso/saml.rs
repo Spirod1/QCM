@@ -257,8 +257,9 @@ pub fn routes() -> Router<AppState> {
         .route("/sso/saml/:provider_id/acs", post(saml_acs))
         .route("/sso/saml/:provider_id/metadata", get(saml_metadata))
         .route("/sso/saml/:provider_id/slo", get(saml_logout))
+}
+
 use crate::sso::models::SAMLConfig;
-use axum::http::StatusCode;
 use std::collections::HashMap;
 
 /// SAML 2.0 Service Provider implementation

@@ -180,3 +180,38 @@ export_include_seal_receipts = true
 
 # Purge : ne supprime que des tentatives scellées (évite toute tentative active).
 purge_only_sealed_attempts = true
+
+# --- Alerting System (Step27) ---
+[alerting]
+enabled = true
+cooldown_ms = 300000  # 5 minutes between similar alerts
+
+# Example webhook channels (commented out by default)
+# [[alerting.channels]]
+# type = "webhook"
+# url = "https://hooks.slack.com/services/XXX"
+# format = "slack"
+# secret = "optional-hmac-secret"
+
+# [[alerting.channels]]
+# type = "webhook"
+# url = "https://discord.com/api/webhooks/XXX"
+# format = "discord"
+
+# Example email channel (commented out by default)
+# [[alerting.channels]]
+# type = "email"
+# smtp_host = "smtp.gmail.com"
+# smtp_port = 587
+# username = "alerts@example.com"
+# password = "app-password"
+# from = "QCM Alerts <alerts@example.com>"
+# to = ["admin@example.com"]
+# use_tls = true
+
+[alerting.thresholds]
+error_rate_percent = 5.0
+latency_p99_ms = 500
+active_attempts_max = 1000
+disk_usage_percent = 90.0
+memory_usage_percent = 85.0

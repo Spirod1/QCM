@@ -173,9 +173,9 @@ pub async fn log_sso_event(
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/sso/providers", get(get_providers))
+}
+
 use crate::util::now_ms;
-use axum::http::StatusCode;
-use rusqlite::{params, OptionalExtension};
 
 /// Auto-provision user from SSO identity
 pub fn auto_provision_user(

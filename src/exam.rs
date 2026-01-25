@@ -1534,6 +1534,26 @@ let msg = format!(
     )
     .map_err(internal_err)?;
 
+    // Send security violation alert if configured
+    if let Some(alert_cfg) = &state.cfg.alerting {
+        if alert_cfg.enabled && new_v > 0 {
+            let attempt_id_clone = body.attempt_id.clone();
+            let violation_type = body.event_type.clone();
+            let alert_cfg_clone = alert_cfg.clone();
+            tokio::spawn(async move {
+                let _ = crate::alerting::send_alert(
+                    crate::alerting::AlertType::SecurityViolation {
+                        attempt_id: attempt_id_clone,
+                        violation_type,
+                        count: new_v as i32,
+                    },
+                    &alert_cfg_clone,
+                )
+                .await;
+            });
+        }
+    }
+
     let warn1 = state.cfg.exam.warn_threshold_1 as i64;
     let warn2 = state.cfg.exam.warn_threshold_2 as i64;
     let autosell = if state.cfg.exam.autosell_threshold != 0 {
@@ -1563,6 +1583,24 @@ let msg = format!(
             "auto_seal",
             body.seq,
         ).await?;
+
+        // Send exam sealed alert if configured
+        if let Some(alert_cfg) = &state.cfg.alerting {
+            if alert_cfg.enabled {
+                let attempt_id_clone = body.attempt_id.clone();
+                let alert_cfg_clone = alert_cfg.clone();
+                tokio::spawn(async move {
+                    let _ = crate::alerting::send_alert(
+                        crate::alerting::AlertType::ExamSealed {
+                            attempt_id: attempt_id_clone,
+                            reason: "auto_violation_threshold".to_string(),
+                        },
+                        &alert_cfg_clone,
+                    )
+                    .await;
+                });
+            }
+        }
 
         return Ok(Json(EventResponse {
             ok: true,

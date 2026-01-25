@@ -282,11 +282,11 @@ pub fn routes() -> Router<AppState> {
         .route("/sso/oidc/:provider_id/login", get(oidc_login))
         .route("/sso/oidc/:provider_id/callback", get(oidc_callback))
         .route("/sso/oidc/:provider_id/logout", get(oidc_logout))
+}
+
 use crate::sso::models::OIDCConfig;
-use axum::http::StatusCode;
-use serde::{Deserialize, Serialize};
+use base64::engine::general_purpose;
 use std::collections::HashMap;
-use base64::{Engine as _, engine::general_purpose};
 
 /// OpenID Connect client
 pub struct OIDCClient {

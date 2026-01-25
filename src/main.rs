@@ -1,5 +1,6 @@
 mod admin;
 mod admin_alerts;
+mod alerting;
 mod audit;
 mod auth;
 mod access_links;
@@ -254,6 +255,24 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
     // Step24e: heartbeat idempotency RAM-cache GC (TTL 30s).
     crate::state::spawn_heartbeat_idem_gc(state.clone());
 
+    // Step27: Start alerting system
+    if let Some(alert_cfg) = &state.cfg.alerting {
+        if alert_cfg.enabled {
+            // Send system startup alert
+            let startup_cfg = alert_cfg.clone();
+            tokio::spawn(async move {
+                let _ = alerting::send_alert(alerting::AlertType::SystemStartup, &startup_cfg).await;
+            });
+
+            // Start background metrics watcher
+            let watcher_state = state.clone();
+            let watcher_cfg = alert_cfg.clone();
+            tokio::spawn(async move {
+                start_metrics_watcher(watcher_state, watcher_cfg).await;
+            });
+        }
+    }
+
     crate::native::log_native_config();
 
     // Build router
@@ -349,8 +368,17 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
 
     let handle = axum_server::Handle::new();
     let shutdown_handle = handle.clone();
+    let shutdown_alert_state = state.clone();
     tokio::spawn(async move {
         shutdown_signal().await;
+        
+        // Send shutdown alert before graceful shutdown
+        if let Some(alert_cfg) = &shutdown_alert_state.cfg.alerting {
+            if alert_cfg.enabled {
+                let _ = alerting::send_alert(alerting::AlertType::SystemShutdown, alert_cfg).await;
+            }
+        }
+        
         shutdown_handle.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
     });
 
@@ -1496,4 +1524,82 @@ async fn admin_verify_db(cfg: config::Config, db_override: Option<&std::path::Pa
 
     println!("verify-db: OK (db={})", db_path.display());
     Ok(())
+}
+
+// ========================
+// Alerting Metrics Watcher
+// ========================
+
+async fn start_metrics_watcher(state: state::AppState, config: alerting::AlertConfig) {
+    if !config.enabled {
+        info!("Alert metrics watcher disabled");
+        return;
+    }
+
+    info!("Starting alert metrics watcher");
+    let mut interval = tokio::time::interval(Duration::from_secs(30));
+
+    loop {
+        interval.tick().await;
+        check_alert_thresholds(&state, &config).await;
+    }
+}
+
+async fn check_alert_thresholds(state: &state::AppState, config: &alerting::AlertConfig) {
+    // Check active attempts
+    if let Ok(mut conn) = db::conn(&state.db) {
+        match conn.query_row::<i64, _, _>(
+            "SELECT COUNT(*) FROM attempts WHERE state IN ('preopen', 'ready', 'in_progress')",
+            [],
+            |row| row.get(0),
+        ) {
+            Ok(count) => {
+                if count > config.thresholds.active_attempts_max {
+                    let _ = alerting::send_alert(
+                        alerting::AlertType::Overload {
+                            active_attempts: count,
+                            max: config.thresholds.active_attempts_max,
+                        },
+                        config,
+                    )
+                    .await;
+                }
+            }
+            Err(e) => {
+                warn!("Failed to check active attempts: {}", e);
+            }
+        }
+    }
+
+    // Check disk usage (if available)
+    if let Ok(disk_usage) = check_disk_usage(&state.cfg.db.path) {
+        if disk_usage > config.thresholds.disk_usage_percent {
+            let _ = alerting::send_alert(
+                alerting::AlertType::DiskSpaceLow {
+                    usage_percent: disk_usage,
+                    threshold: config.thresholds.disk_usage_percent,
+                },
+                config,
+            )
+            .await;
+        }
+    }
+
+    // Note: Error rate and latency checks would require integration with metrics module
+    // Memory usage check would require system metrics
+}
+
+#[cfg(target_os = "linux")]
+fn check_disk_usage(db_path: &std::path::Path) -> Result<f64> {
+    let stat = nix::sys::statvfs::statvfs(db_path)?;
+    let total = stat.blocks() * stat.fragment_size();
+    let free = stat.blocks_free() * stat.fragment_size();
+    let used = total - free;
+    Ok((used as f64 / total as f64) * 100.0)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn check_disk_usage(_db_path: &std::path::Path) -> Result<f64> {
+    // Fallback: return a low value to avoid false positives
+    Ok(0.0)
 }
