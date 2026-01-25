@@ -296,3 +296,207 @@ textarea{min-height:160px; font-family: ui-monospace, SFMono-Regular, Menlo, Con
   margin:24px auto;
 }
 .unsupported ul{ margin:10px 0 0 20px; }
+
+/* ═══════════════════════════════════════════════════════════
+   EXAM SCHEDULING & UI ENHANCEMENTS
+   ═══════════════════════════════════════════════════════════ */
+
+.exam-card {
+  padding: 20px;
+  margin: 15px 0;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 8px;
+  background: var(--card, #fff);
+  transition: all 0.3s ease;
+}
+
+.exam-card.scheduled {
+  border-left: 4px solid #3498db;
+}
+
+.exam-card.lobby {
+  border-left: 4px solid #f39c12;
+  animation: pulse-border 2s infinite;
+}
+
+.exam-card.ready {
+  border-left: 4px solid #27ae60;
+  box-shadow: 0 2px 8px rgba(39, 174, 96, 0.2);
+}
+
+.exam-card.closed {
+  border-left: 4px solid #95a5a6;
+  opacity: 0.7;
+}
+
+.exam-card.ended {
+  border-left: 4px solid #7f8c8d;
+  opacity: 0.6;
+}
+
+.exam-card.admin {
+  border-left: 4px solid #9b59b6;
+}
+
+@keyframes pulse-border {
+  0%, 100% { border-left-color: #f39c12; }
+  50% { border-left-color: #e67e22; }
+}
+
+.countdown {
+  font-size: 1.2em;
+  font-weight: bold;
+  color: #f39c12;
+  margin: 10px 0;
+}
+
+.btn-large {
+  padding: 15px 30px;
+  font-size: 1.1em;
+  font-weight: bold;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.btn.pulse {
+  animation: pulse-button 1.5s infinite;
+}
+
+@keyframes pulse-button {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
+.btn-group {
+  display: flex;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.btn-group .btn {
+  flex: 1;
+}
+
+.schedule-list {
+  list-style: none;
+  padding: 0;
+  margin: 15px 0 0 0;
+}
+
+.schedule-list li {
+  padding: 8px 12px;
+  margin: 5px 0;
+  background: var(--bg-alt, #f5f5f5);
+  border-radius: 4px;
+  font-size: 0.9em;
+}
+
+/* Modal */
+.modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+}
+
+.modal-content {
+  background: var(--card, #fff);
+  padding: 30px;
+  border-radius: 12px;
+  max-width: 600px;
+  width: 90%;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+}
+
+.modal-content h2 {
+  margin-top: 0;
+  margin-bottom: 20px;
+  color: var(--primary, #3498db);
+}
+
+.form-group {
+  margin-bottom: 15px;
+}
+
+.form-group label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 500;
+  color: var(--text, #333);
+}
+
+.form-group input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 4px;
+  font-size: 1em;
+  box-sizing: border-box;
+}
+
+.form-row {
+  display: flex;
+  gap: 15px;
+}
+
+.form-row .form-group {
+  flex: 1;
+}
+
+.modal-content details {
+  margin: 20px 0;
+  padding: 15px;
+  background: var(--bg-alt, #f5f5f5);
+  border-radius: 4px;
+}
+
+.modal-content summary {
+  cursor: pointer;
+  font-weight: 500;
+  user-select: none;
+}
+
+.modal-content summary:hover {
+  color: var(--primary, #3498db);
+}
+
+.modal-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 25px;
+}
+
+/* Badges */
+.badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 0.85em;
+  font-weight: 600;
+  background: var(--bg-alt, #e0e0e0);
+  color: var(--text, #333);
+}
+
+.badge-warning {
+  background: #f39c12;
+  color: #fff;
+}
+
+/* Question filters (for integrity system) */
+.qf {
+  /* Interleaved text filter - removing this breaks text */
+}
+
+/* Protection elements (invisible) */
+[class^="qp-"], [class^="wm-"] {
+  pointer-events: none;
+}
