@@ -137,6 +137,7 @@ pub async fn admin_list_runs(
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
+    // Build query with proper parameterization
     let mut sql = String::from(
         "SELECT run_id, exam_version_id, cohort_id, title, description, 
                 scheduled_start_ms, scheduled_end_ms, duration_override_ms,
@@ -146,27 +147,33 @@ pub async fn admin_list_runs(
          FROM exam_runs WHERE 1=1"
     );
     
-    let mut conditions = Vec::new();
+    let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+    let mut param_idx = 1;
+    
     if let Some(ref exam_id) = query.exam_id {
-        conditions.push(format!(" AND exam_version_id = '{}'", exam_id));
+        sql.push_str(&format!(" AND exam_version_id = ?{}", param_idx));
+        params_vec.push(Box::new(exam_id.clone()));
+        param_idx += 1;
     }
     if let Some(ref cohort_id) = query.cohort_id {
-        conditions.push(format!(" AND cohort_id = '{}'", cohort_id));
+        sql.push_str(&format!(" AND cohort_id = ?{}", param_idx));
+        params_vec.push(Box::new(cohort_id.clone()));
+        param_idx += 1;
     }
     if let Some(ref status) = query.status {
-        conditions.push(format!(" AND status = '{}'", status));
+        sql.push_str(&format!(" AND status = ?{}", param_idx));
+        params_vec.push(Box::new(status.clone()));
     }
     
-    for cond in conditions {
-        sql.push_str(&cond);
-    }
     sql.push_str(" ORDER BY scheduled_start_ms DESC");
+    
+    let params_refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|b| b.as_ref()).collect();
     
     let mut stmt = conn.prepare(&sql).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
-    let runs = stmt.query_map([], |row| {
+    let runs = stmt.query_map(params_refs.as_slice(), |row| {
         Ok(ExamRun {
             run_id: row.get(0)?,
             exam_version_id: row.get(1)?,
@@ -341,7 +348,9 @@ pub async fn admin_create_run(
             ctx.user_id,
             now,
             now,
-            // Legacy columns for compatibility
+            // Legacy columns for backward compatibility with migration 013 schema:
+            // started_at_ms and started_by_user_id are kept for existing queries
+            // but new code should use scheduled_start_ms/created_by
             req.scheduled_start_ms,
             ctx.user_id,
         ]
@@ -490,14 +499,7 @@ pub async fn admin_update_run(
         })?;
     }
     
-    // Always update the timestamp
-    conn.execute(
-        "UPDATE exam_runs SET updated_at_ms = ?1 WHERE run_id = ?2",
-        params![now, run_id]
-    ).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Failed to update run")
-    })?;
-    
+    // Fetch and return updated run
     admin_get_run(State(state), Extension(ctx), Path(run_id)).await
 }
 
@@ -767,7 +769,7 @@ pub async fn student_join_run(
     })?;
     
     // Get run details
-    let run: (String, String, Option<String>, i64, i64, bool, i64) = conn.query_row(
+    let run: (String, String, Option<String>, Option<i64>, i64, bool, i64) = conn.query_row(
         "SELECT exam_version_id, status, cohort_id, opened_at_ms, scheduled_start_ms, allow_late_start, late_start_grace_ms
          FROM exam_runs WHERE run_id = ?1",
         params![run_id],
@@ -775,7 +777,7 @@ pub async fn student_join_run(
             row.get(0)?,
             row.get(1)?,
             row.get(2)?,
-            row.get::<_, Option<i64>>(3)?.unwrap_or(0),
+            row.get::<_, Option<i64>>(3)?,
             row.get(4)?,
             row.get::<_, i64>(5)? != 0,
             row.get(6)?,
@@ -786,7 +788,7 @@ pub async fn student_join_run(
         AppError::new(StatusCode::NOT_FOUND, "not_found", "Run not found")
     })?;
     
-    let (exam_version_id, status, cohort_id, opened_at_ms, scheduled_start_ms, allow_late_start, late_start_grace_ms) = run;
+    let (exam_version_id, status, cohort_id, opened_at_ms, _scheduled_start_ms, allow_late_start, late_start_grace_ms) = run;
     
     // Check run is OPEN
     if status != "open" {
@@ -817,15 +819,17 @@ pub async fn student_join_run(
     }
     
     // Check late start grace period
-    if allow_late_start && opened_at_ms > 0 {
-        let now = now_ms();
-        let grace_end = opened_at_ms + late_start_grace_ms;
-        if now > grace_end {
-            return Err(AppError::new(
-                StatusCode::BAD_REQUEST,
-                "late_start_expired",
-                "Late start grace period has expired"
-            ));
+    if allow_late_start {
+        if let Some(opened_ms) = opened_at_ms {
+            let now = now_ms();
+            let grace_end = opened_ms + late_start_grace_ms;
+            if now > grace_end {
+                return Err(AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "late_start_expired",
+                    "Late start grace period has expired"
+                ));
+            }
         }
     }
     
@@ -873,6 +877,7 @@ pub async fn student_join_run(
 // ============================================================================
 
 pub async fn start_run_scheduler(state: AppState) {
+    use tracing::{warn, info};
     let mut interval = tokio::time::interval(Duration::from_secs(30));
     
     loop {
@@ -881,26 +886,47 @@ pub async fn start_run_scheduler(state: AppState) {
         let now = now_ms();
         let conn_result = crate::db::conn(&state.db);
         
-        if let Ok(mut conn) = conn_result {
-            // Auto-open runs
-            let _ = conn.execute(
-                "UPDATE exam_runs 
-                 SET status = 'open', opened_at_ms = ?1, updated_at_ms = ?1
-                 WHERE status = 'scheduled' 
-                   AND auto_open = 1 
-                   AND scheduled_start_ms <= ?1",
-                params![now]
-            );
-            
-            // Auto-close runs
-            let _ = conn.execute(
-                "UPDATE exam_runs 
-                 SET status = 'closed', closed_at_ms = ?1, updated_at_ms = ?1
-                 WHERE status = 'open' 
-                   AND auto_close = 1 
-                   AND scheduled_end_ms <= ?1",
-                params![now]
-            );
+        match conn_result {
+            Ok(mut conn) => {
+                // Auto-open runs
+                match conn.execute(
+                    "UPDATE exam_runs 
+                     SET status = 'open', opened_at_ms = ?1, updated_at_ms = ?1
+                     WHERE status = 'scheduled' 
+                       AND auto_open = 1 
+                       AND scheduled_start_ms <= ?1",
+                    params![now]
+                ) {
+                    Ok(count) if count > 0 => {
+                        info!("Auto-opened {} run(s)", count);
+                    }
+                    Err(e) => {
+                        warn!("Failed to auto-open runs: {}", e);
+                    }
+                    _ => {}
+                }
+                
+                // Auto-close runs
+                match conn.execute(
+                    "UPDATE exam_runs 
+                     SET status = 'closed', closed_at_ms = ?1, updated_at_ms = ?1
+                     WHERE status = 'open' 
+                       AND auto_close = 1 
+                       AND scheduled_end_ms <= ?1",
+                    params![now]
+                ) {
+                    Ok(count) if count > 0 => {
+                        info!("Auto-closed {} run(s)", count);
+                    }
+                    Err(e) => {
+                        warn!("Failed to auto-close runs: {}", e);
+                    }
+                    _ => {}
+                }
+            }
+            Err(e) => {
+                warn!("Failed to get database connection for scheduler: {}", e);
+            }
         }
     }
 }
