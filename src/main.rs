@@ -1,4 +1,5 @@
 mod admin;
+mod admin_alerts;
 mod audit;
 mod auth;
 mod access_links;
@@ -8,6 +9,7 @@ mod db;
 mod error;
 mod exam;
 mod exam_state;
+mod exam_schedule;
 mod autosave_queue;
 mod grader;
 mod middleware;
@@ -22,6 +24,8 @@ mod pack;
 mod randomize;
 mod training;
 mod util;
+mod srs;
+mod accommodations;
 
 use anyhow::{Context, Result};
 use axum::routing::{get, post};
@@ -254,6 +258,9 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
     let static_service = ServeDir::new(&state.cfg.server.public_dir);
 
     let app = Router::new()
+        // setup endpoints (no auth required)
+        .route("/setup/status", get(auth::check_setup_status))
+        .route("/setup/admin", post(auth::setup_first_admin))
         // auth
         .route("/login", post(auth::post_login_student))
         .route("/admin/login", post(auth::post_login_admin))
@@ -268,8 +275,19 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(access_links::router())
         .merge(exam::router())
         .merge(training::router())
+        .merge(exam_schedule::router())
+        .merge(admin_alerts::router())
+        .merge(srs::router())
         .merge(
             admin::router()
+                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::csrf_check,
+                )),
+        )
+        .merge(
+            accommodations::router()
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),

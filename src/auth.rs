@@ -244,7 +244,7 @@ pub async fn post_login_student(
     headers: HeaderMap,
     Json(body): Json<LoginRequest>,
 ) -> Result<(HeaderMap, Json<LoginResponse>), AppError> {
-    crate::middleware::rate_limit::check_login(&headers, &body.username)?;
+    crate::middleware::rate_limit::check_login(&headers, &body.identifier)?;
 
     login_with_role(state, body, Role::Student).await
 }
@@ -254,7 +254,7 @@ pub async fn post_login_admin(
     headers: HeaderMap,
     Json(body): Json<LoginRequest>,
 ) -> Result<(HeaderMap, Json<LoginResponse>), AppError> {
-    crate::middleware::rate_limit::check_login(&headers, &body.username)?;
+    crate::middleware::rate_limit::check_login(&headers, &body.identifier)?;
 
     login_with_role(state, body, Role::Admin).await
 }
@@ -264,7 +264,7 @@ pub async fn post_login_grader(
     headers: HeaderMap,
     Json(body): Json<LoginRequest>,
 ) -> Result<(HeaderMap, Json<LoginResponse>), AppError> {
-    crate::middleware::rate_limit::check_login(&headers, &body.username)?;
+    crate::middleware::rate_limit::check_login(&headers, &body.identifier)?;
 
     login_with_role(state, body, Role::Grader).await
 }
@@ -277,8 +277,8 @@ async fn login_with_role(
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let row = conn
         .query_row(
-            "SELECT user_id, pw_hash, role, mfa_enabled, disabled FROM users WHERE username=?1",
-            params![body.username],
+            "SELECT user_id, pw_hash, role, mfa_enabled, disabled FROM users WHERE username=?1 OR email=?1 OR student_id=?1",
+            params![body.identifier],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?)),
         )
         .optional()
@@ -378,9 +378,10 @@ pub async fn get_me(
         .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "not_authenticated", "Authentication required."))?;
 
     Ok(Json(MeResponse {
-        username: ctx.username,
+        username: ctx.username.clone(),
         role: ctx.role.as_str().to_string(),
         user_storage_ns: ctx.user_storage_ns,
+        visible_tabs: crate::models::get_visible_tabs(&ctx.role),
     }))
 }
 
@@ -494,6 +495,145 @@ pub(crate) fn create_pre_mfa_session(
     )?;
 
     Ok((pre_session_id, csrf_token))
+}
+
+/// Check if system needs initial setup (no users exist)
+pub async fn check_setup_status(
+    State(state): State<crate::state::AppState>,
+) -> Result<Json<crate::models::SetupStatus>, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .map_err(internal_err)?;
+
+    let needs_setup = count == 0;
+    let message = if needs_setup {
+        "No users found. System needs initial setup.".to_string()
+    } else {
+        "System is already configured.".to_string()
+    };
+
+    Ok(Json(crate::models::SetupStatus {
+        needs_setup,
+        message,
+    }))
+}
+
+/// Create first admin user (only works if no users exist)
+pub async fn setup_first_admin(
+    State(state): State<crate::state::AppState>,
+    Json(body): Json<crate::models::SetupAdminRequest>,
+) -> Result<(HeaderMap, Json<LoginResponse>), AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    
+    // Check that no users exist
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .map_err(internal_err)?;
+
+    if count > 0 {
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "setup_already_complete",
+            "System already has users. Cannot run initial setup.",
+        ));
+    }
+
+    // Validate email format (basic check)
+    if body.email.is_empty() || !body.email.contains('@') || body.email.starts_with('@') || body.email.ends_with('@') {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_email",
+            "Invalid email format.",
+        ));
+    }
+    
+    let email_parts: Vec<&str> = body.email.split('@').collect();
+    if email_parts.len() != 2 || email_parts[0].is_empty() || email_parts[1].is_empty() || !email_parts[1].contains('.') {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_email",
+            "Invalid email format.",
+        ));
+    }
+
+    // Validate password strength (basic check)
+    if body.password.len() < 8 {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "weak_password",
+            "Password must be at least 8 characters.",
+        ));
+    }
+
+    // Hash password
+    let pw_hash = hash_password(&body.password).map_err(internal_err)?;
+
+    // Generate username from email (email validation above ensures this is valid)
+    let username_candidate = body.email.split('@').next().unwrap();
+    
+    // Check if username already exists (defensive, should not happen on first setup)
+    let existing_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users WHERE username=?1", params![username_candidate], |r| r.get(0))
+        .map_err(internal_err)?;
+    
+    let username = if existing_count > 0 {
+        // Append random suffix to avoid collision
+        let mut suffix = [0u8; 4];
+        let mut rng = OsRng;
+        rng.fill_bytes(&mut suffix);
+        format!("{}_{}", username_candidate, b64url_encode(&suffix))
+    } else {
+        username_candidate.to_string()
+    };
+
+    // Generate unique user_storage_ns
+    let mut ns_bytes = [0u8; 16];
+    let mut rng = OsRng;
+    rng.fill_bytes(&mut ns_bytes);
+    let user_storage_ns = b64url_encode(&ns_bytes);
+
+    let now = now_ms();
+
+    // Create admin user
+    let user_id = conn
+        .query_row(
+            "INSERT INTO users(username, email, role, pw_hash, user_storage_ns, created_at_ms, disabled) VALUES(?1,?2,'admin',?3,?4,?5,0) RETURNING user_id",
+            params![username, body.email, pw_hash, user_storage_ns, now],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(internal_err)?;
+
+    // Create session
+    let (session_id, csrf_token) = create_session(&mut conn, user_id, state.cfg.security.session_ttl_minutes, state.cfg.security.single_session_per_user)
+        .map_err(internal_err)?;
+
+    let mut headers = HeaderMap::new();
+    if state.cfg.security.auth_mode == "cookie" {
+        let max_age_s = (state.cfg.security.session_ttl_minutes as i64) * 60;
+        let mut cookie = format!(
+            "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
+            state.cfg.security.cookie_name, session_id, state.cfg.security.cookie_same_site, max_age_s
+        );
+        if state.cfg.security.cookie_secure {
+            cookie.push_str("; Secure");
+        }
+        headers.insert("set-cookie", cookie.parse().unwrap());
+    }
+
+    let resp = LoginResponse {
+        csrf_token: Some(csrf_token),
+        session_token: if state.cfg.security.auth_mode == "header" {
+            Some(session_id)
+        } else {
+            None
+        },
+        role: "admin".to_string(),
+        mfa_next: None,
+        mfa_backup_codes: None,
+    };
+
+    Ok((headers, Json(resp)))
 }
 
 
