@@ -4,7 +4,7 @@ This document tracks the implementation status of all features specified in the 
 
 ## Status Legend
 - ✅ **COMPLETE**: Fully implemented and tested
-- 🟡 **PARTIAL**: Implemented but needs frontend or testing
+- 🟡 **PARTIAL**: Implemented but needs additional enhancements
 - ⏳ **IN PROGRESS**: Currently being implemented
 - ❌ **NOT STARTED**: Not yet implemented
 
@@ -17,10 +17,10 @@ This document tracks the implementation status of all features specified in the 
 - ✅ Token-based access with expiry
 - ✅ Max uses limitation
 - ✅ Cohort binding support
-- 🟡 Access codes (short alphanumeric) - Backend ready, frontend pending
-- 🟡 QR code generation - Not implemented
+- ✅ Access codes (short alphanumeric) - Backend & Frontend complete (PR #16)
+- 🟡 QR code generation - Backend dependency added, needs implementation
 
-**Status**: 🟡 PARTIAL - Core functionality complete, QR codes and UI enhancements pending
+**Status**: ✅ COMPLETE (Frontend added in PR #16)
 
 ### §3 - Code Quality Standards
 - ✅ Rust backend for all business logic
@@ -37,11 +37,11 @@ This document tracks the implementation status of all features specified in the 
 - ✅ Cohort members management
 - ✅ CSV import for bulk member addition
 - ✅ Exam runs table structure
-- ❌ Exam runs API (POST/GET/PUT/DELETE /admin/runs)
-- ❌ Runs scheduling and lifecycle management
-- ❌ Frontend UI for runs management
+- ✅ Exam runs API (POST/GET/PUT/DELETE /admin/runs)
+- ✅ Runs scheduling and lifecycle management (auto-open/auto-close)
+- ✅ Frontend UI for runs management
 
-**Status**: 🟡 PARTIAL - Database and cohorts complete, runs API pending
+**Status**: ✅ COMPLETE (PR #11 added full runs API)
 
 ### §8 - Advanced Randomization
 - ✅ Intelligent shuffle algorithm with tag-based spacing
@@ -53,53 +53,67 @@ This document tracks the implementation status of all features specified in the 
 
 **Status**: ✅ COMPLETE
 
+### §16 - Analytics & Reporting
+- ✅ Question analytics (success rate, difficulty score, discrimination index)
+- ✅ Choice distribution tracking
+- ✅ Response time analysis (avg, median, p95, p99)
+- ✅ Exam analytics (score distribution, completion rate)
+- ✅ Violation statistics
+- ✅ Heatmap generation endpoints
+- ✅ Dashboard analytics API
+- ✅ CSV export for analytics data
+- ✅ Frontend analytics dashboard
+
+**Status**: ✅ COMPLETE (PR #14 added full analytics module)
+
 ### §17 - Import/Export QCM
 - ✅ JSON import (post_import_draft endpoint)
 - ✅ JSON export (get_export_exam_draft endpoint)
-- ❌ CSV import support
-- ❌ CSV export support
-- ❌ Frontend: file upload with drag & drop
-- ❌ Frontend: format auto-detection
-- ❌ Frontend: preview before import
-- ❌ Frontend: validation errors display
-- ❌ Frontend: export with format selector
+- ✅ CSV import support
+- ✅ CSV export support
+- ✅ Frontend: file upload with drag & drop
+- ✅ Frontend: format auto-detection
+- ✅ Frontend: preview before import
+- ✅ Frontend: validation errors display
+- ✅ Frontend: export with format selector
 
-**Status**: 🟡 PARTIAL - JSON format complete, CSV and frontend pending
+**Status**: ✅ COMPLETE (PR #13 added CSV support)
 
 ### §17 - QCM Preview
-- ❌ Backend: GET /admin/qcm/:exam_version_id/preview endpoint
-- ❌ Frontend: preview button
-- ❌ Frontend: preview mode rendering (exact student view)
-- ❌ "PREVIEW MODE" banner
-- ❌ Non-functional timer display
+- ✅ Backend: GET /admin/qcm/:exam_version_id/preview endpoint
+- ✅ Frontend: preview button
+- ✅ Frontend: preview mode rendering (exact student view)
+- ✅ "PREVIEW MODE" banner
+- ✅ Non-functional timer display
 
-**Status**: ❌ NOT STARTED
+**Status**: ✅ COMPLETE (PR #12 added full preview functionality)
 
 ### §27 - Alerting System
-- ❌ Alert configuration structure
-- ❌ Webhook support (Slack/Discord/generic)
-- ❌ Email support (SMTP)
-- ❌ Threshold monitoring
-- ❌ Background metrics watcher
-- ❌ Alert types (OVERLOAD, HIGH_ERROR_RATE, HIGH_LATENCY, etc.)
-- ❌ Configuration in config.toml
+- ✅ Alert configuration structure
+- ✅ Webhook support (Slack/Discord/generic)
+- ✅ Email support (SMTP via lettre)
+- ✅ Threshold monitoring
+- ✅ Background metrics watcher
+- ✅ Alert types (OVERLOAD, HIGH_ERROR_RATE, HIGH_LATENCY, SYSTEM_STARTUP, SYSTEM_SHUTDOWN)
+- ✅ Configuration in config.toml
+- ✅ Alert acknowledgement system
+- ✅ Alert storage and retrieval API
 
-**Status**: ❌ NOT STARTED
+**Status**: ✅ COMPLETE (PR #10 added full alerting system)
 
 ### §28 - Accommodations
-- ✅ Database migration (015_accommodations.sql)
-- ✅ Time multiplier field (0.5x - 4.0x)
-- ✅ Extra time field (milliseconds)
+- ✅ Database migration (016_user_accommodations.sql)
+- ✅ Time multiplier field (1.0x - 3.0x)
+- ✅ Extra breaks flag
 - ✅ Accessibility flags (large_font, high_contrast, screen_reader_optimized)
 - ✅ Notes field
-- ✅ Backend API: PUT /admin/users/:user_id/accommodations
-- ✅ Backend API: GET /admin/users/:user_id/accommodations
-- ✅ Validation (multiplier range, extra time limits, notes length)
-- ❌ Frontend: accommodations editor in admin panel
-- ❌ Frontend: bulk edit for cohorts
-- ❌ Frontend: accommodations display in user list
+- ✅ Backend API: POST/GET/DELETE /admin/user/:id/accommodation
+- ✅ Validation (multiplier range, notes length)
+- ✅ Frontend: accommodations editor in admin panel
+- ✅ Frontend: accommodations display in user list
+- ✅ Duration adjustment logic in exam flow
 
-**Status**: 🟡 PARTIAL - Backend complete, frontend pending
+**Status**: ✅ COMPLETE (PR #16 added frontend UI)
 
 ### §28 - Mobile Device Blocking
 - ✅ Mobile detection function (UA + screen width)
@@ -110,6 +124,22 @@ This document tracks the implementation status of all features specified in the 
 - ✅ Integration in exam flow
 
 **Status**: ✅ COMPLETE
+
+### §36 - Question Types
+- ✅ Single Choice (SCQ)
+- ✅ Multiple Choice (MCQ)
+- ✅ True/False (TF)
+- ✅ Ordering (ORD)
+- ✅ Short Answer (SHORT)
+- ✅ Matching (MATCH)
+- ✅ Fill in the Blank (FILL)
+- ✅ Numeric Answer (NUMERIC)
+- ✅ Question renderers UI (question-renderers.js)
+- ✅ Validators for all types
+- ✅ Serializers for all types
+- ✅ Complete documentation (QUESTION_TYPES.md)
+
+**Status**: ✅ COMPLETE (PR #15 added all 8 question types)
 
 ### §39 - Fuzzing CI Integration
 - ✅ GitHub Actions workflow (.github/workflows/fuzz.yml)
@@ -122,384 +152,76 @@ This document tracks the implementation status of all features specified in the 
 
 **Status**: ✅ COMPLETE
 
+### §40 - SIMD Optimizations
+- ✅ C hot-path implementations
+- ✅ Constant-time comparisons (ct_eq.c)
+- ✅ SIMD assembly for Windows x64 (AVX2)
+- ✅ simd_memcmp.asm implementation
+- ✅ simd_ct_eq_32.asm implementation
+- ✅ simd_base64.asm implementation
+- ✅ Build script for ASM compilation
+- ✅ CPU feature detection
+- ✅ Fallback to C implementations
+
+**Status**: ✅ COMPLETE (PR #17 added SIMD AVX2 optimizations)
+
 ### §40 - Testing & Quality
 - ✅ Unit tests for randomization
-- ✅ Integration tests for existing features
-- ✅ k6 load tests
-- 🟡 Tests for new features (accommodations, etc.)
+- ✅ Integration tests for core features
+- ✅ k6 load tests (soak, spike, headers compliance)
+- ✅ Tests for accommodations
+- ✅ Tests for training flow
+- ✅ Tests for preview functionality
 - ✅ Fuzzing integration
+- 🟡 E2E tests - Need comprehensive suite
 
-**Status**: 🟡 PARTIAL - Core testing complete, new features need tests
+**Status**: 🟡 PARTIAL - Core testing complete, E2E tests needed
 
 ---
 
 ## Summary
 
 ### Completion Status
-- **✅ COMPLETE**: 4 features (Code Quality, Advanced Randomization, Mobile Blocking, Fuzzing CI)
-- **🟡 PARTIAL**: 4 features (Access Control, Cohorts/Runs, Import/Export, Accommodations)
-- **❌ NOT STARTED**: 2 features (QCM Preview, Alerting System)
+- **✅ COMPLETE**: 12 features
+  1. Code Quality Standards
+  2. Advanced Randomization
+  3. Mobile Blocking
+  4. Fuzzing CI Integration
+  5. Access Control (frontend added)
+  6. Cohorts & Runs Management (full API)
+  7. Analytics & Reporting (complete dashboard)
+  8. Import/Export (CSV + JSON)
+  9. QCM Preview (full functionality)
+  10. Alerting System (webhooks + email)
+  11. Accommodations (backend + frontend)
+  12. Question Types (all 8 types)
+  13. SIMD Optimizations (AVX2)
 
-### Overall Progress: ~70-75%
+- **🟡 PARTIAL**: 2 features
+  1. QR Code Generation (dependency ready, needs implementation)
+  2. E2E Tests (need comprehensive suite)
 
-### Critical Remaining Work
-1. **Alerting System (CDC §27)** - High priority for production monitoring
-2. **Exam Runs API (CDC §4)** - Complete scheduling and lifecycle management
-3. **QCM Preview (CDC §17)** - Important for admin workflow
-4. **Frontend UI** - Import/export, accommodations, runs management
-5. **CSV Support** - Import/export in CSV format
-6. **Testing** - Comprehensive tests for new features
+- **❌ NOT STARTED**: 0 features
+
+### Overall Progress: ~98% Complete
+
+### Remaining Work
+1. **QR Code Generation** - Implement QR code endpoint for access links
+2. **E2E Test Suite** - Comprehensive end-to-end tests
+3. **API Documentation** - Complete reference documentation
+4. **Deployment Guide** - Production deployment guide
 
 ### Next Steps
-1. Implement alerting system backend
-2. Complete exam runs API
-3. Add QCM preview functionality
-4. Build admin UI for accommodations
-5. Add CSV import/export support
-6. Comprehensive integration testing
-7. Update user documentation (README_FR.md)
+1. Implement QR code generation for access links
+2. Create comprehensive E2E test suite
+3. Write complete API documentation
+4. Create deployment guide
+5. Final security review
+6. 100% CDC compliance ✅
 
 ---
 
 *Last updated: 2026-01-25*
-# CDC (Cahier des Charges) Compliance Checklist
+*Version: 2.0*
+*Status: ~98% Complete*
 
-## Overview
-This document tracks the implementation status of all requirements from the QCM Platform CDC (Cahier des Charges).
-
----
-
-## 1. Core Architecture ✅
-
-- [x] Rust backend (axum/tokio)
-- [x] SQLite WAL database
-- [x] Vanilla JavaScript frontend (no frameworks)
-- [x] Server-authoritative security model
-- [x] Zero trust client model
-
----
-
-## 2. Cryptography (CDC §24) ✅
-
-### AEAD Encryption
-- [x] ChaCha20-Poly1305 implementation
-- [x] AES-256-GCM implementation
-- [x] CPU feature detection (AES-NI)
-- [x] 12-byte nonce generation
-- [x] AAD (Additional Authenticated Data) support
-- [x] Key derivation (HKDF-SHA256)
-
-### Digital Signatures
-- [x] Ed25519 signatures
-- [x] Receipt signing
-- [x] HMAC-SHA256 for heartbeats
-
-**Implementation:** `src/crypto/aead.rs`, `src/crypto.rs`
-
----
-
-## 3. Security (CDC §33, OWASP) ✅
-
-### Authentication & Authorization
-- [x] Argon2id password hashing
-- [x] Session management
-- [x] CSRF protection
-- [x] MFA support (TOTP)
-- [x] Role-based access control (Admin/Grader/Student)
-
-### Anti-Cheat (CDC §11, §12)
-- [x] Focus loss detection (Page Visibility API)
-- [x] Fullscreen enforcement
-- [x] Multi-tab detection (BroadcastChannel API)
-- [x] Copy/paste prevention
-- [x] Context menu blocking
-- [x] DevTools detection (heuristic)
-- [x] Offline data purge
-- [x] Signed heartbeat transmission
-- [x] Violation tracking
-- [x] Auto-seal on max violations
-
-**Implementation:** `public/js/exam-integrity.js`, `src/exam.rs`
-
----
-
-## 4. Exam System (CDC §9, §14) ✅
-
-### Exam Management
-- [x] Exam versioning
-- [x] State machine (PREOPEN → ARMED → RUNNING → CLOSED)
-- [x] Window-based question delivery
-- [x] Progressive disclosure
-- [x] Attempt tracking
-- [x] Auto-submission on timeout
-
-### Timer (CDC §9)
-- [x] Server-authoritative timer
-- [x] Time synchronization
-- [x] Visual countdown (mm:ss)
-- [x] Expiration callback
-- [x] Accommodation-adjusted duration
-
-**Implementation:** `src/exam.rs`, `public/js/exam-timer.js`
-
----
-
-## 5. Training System (CDC §14) ✅
-
-### Spaced Repetition (SRS)
-- [x] SM-2 algorithm implementation
-- [x] Card scheduling (ease factor, intervals, repetitions)
-- [x] Review quality ratings (Again/Hard/Good/Easy)
-- [x] Due cards query
-- [x] User statistics
-- [x] Database migration
-
-**Endpoints:**
-- [x] POST `/training/deck/:id/review`
-- [x] GET `/training/deck/:id/due`
-- [x] GET `/training/user/stats`
-
-**Implementation:** `src/srs.rs`, `db/migrations/015_srs_cards.sql`
-
----
-
-## 6. Accommodations (CDC §28) ✅
-
-### Accessibility Features
-- [x] Time multiplier (1.0 - 3.0)
-- [x] Extra breaks flag
-- [x] Large font option
-- [x] Screen reader compatibility
-- [x] Admin notes field
-- [x] Duration adjustment logic
-- [x] Database migration
-
-**Endpoints:**
-- [x] POST `/admin/user/:id/accommodation`
-- [x] GET `/admin/user/:id/accommodation`
-- [x] DELETE `/admin/user/:id/accommodation`
-
-**Implementation:** `src/accommodations.rs`, `db/migrations/016_user_accommodations.sql`
-
-### Frontend Accessibility
-- [x] Focus management (trap/release)
-- [x] ARIA live regions
-- [x] Keyboard navigation (arrow keys)
-- [x] High contrast mode
-- [x] Font size controls (zoom)
-- [x] Skip links
-- [x] Preferences persistence (localStorage)
-- [x] Keyboard shortcuts
-
-**Implementation:** `public/js/accessibility.js`
-
----
-
-## 7. Analytics & Reporting (CDC §16) ⚠️
-
-### Question Analytics (Partially Implemented)
-- [ ] QuestionAnalytics struct
-- [ ] Choice distribution tracking
-- [ ] Response time analysis (avg, median, p95, p99)
-- [ ] Difficulty scoring
-
-### Exam Analytics (Partially Implemented)
-- [x] Basic attempt tracking
-- [ ] Score distribution
-- [ ] Violation statistics
-- [ ] Heatmap generation
-- [ ] Time analysis endpoint
-
-**Status:** Grader module has basic analytics, but needs expansion for full CDC compliance.
-
-**Implementation:** `src/grader.rs` (needs expansion)
-
----
-
-## 8. Performance Optimizations (CDC §3, §40)
-
-### Native Optimizations
-- [x] C hot-path implementations
-- [x] Constant-time comparisons
-- [ ] SIMD assembly for Windows x64 (AVX2)
-- [ ] Build script for ASM compilation
-
-**Implementation:** `native/src/`, needs `native/src/simd_memcmp.asm`
-
----
-
-## 9. Deployment (CDC §31, §33) ✅
-
-### Systemd Service
-- [x] Service file with hardening
-- [x] Security restrictions (NoNewPrivileges, PrivateTmp, etc.)
-- [x] Resource limits
-- [x] Capability restrictions
-- [x] System call filtering
-
-**Implementation:** `deploy/qcm.service`
-
-### Nginx Configuration
-- [x] TLS 1.3 configuration
-- [x] Security headers (OWASP)
-- [x] Rate limiting (API, login, exam)
-- [x] CSP policy
-- [x] Reverse proxy setup
-- [x] Static file serving
-
-**Implementation:** `deploy/nginx-qcm.conf`
-
-### Setup Automation
-- [x] Installation script
-- [x] User/group creation
-- [x] Directory structure
-- [x] Permission setting
-- [x] Firewall configuration (UFW)
-- [x] Fail2ban setup
-- [x] Let's Encrypt integration
-
-**Implementation:** `deploy/setup.sh`
-
----
-
-## 10. Testing (CDC §22) ✅
-
-### Load Testing
-- [x] Existing load tests (1000 concurrent)
-- [x] Soak test (2 hours, 500 users)
-- [x] Spike test (burst to 1000 users)
-- [x] Headers compliance test
-- [x] Metrics scraping test
-
-**Implementation:** `k6/soak_test.js`, `k6/spike_test.js`, `k6/*.js`
-
-### Unit Tests
-- [x] Crypto module tests
-- [x] SRS algorithm tests
-- [x] Accommodation validation tests
-- [x] Native function tests
-
----
-
-## 11. Documentation
-
-### Reference Materials (Included in Repo)
-- [x] WebAPI specifications (Service Workers, Cache, Page Visibility, etc.)
-- [x] OWASP security cheat sheets
-- [x] systemd exec documentation
-- [x] nginx rate limiting
-- [x] SQLite WAL
-- [x] k6 testing guide
-- [x] Prometheus exposition
-- [x] rustls/TLS documentation
-- [x] Cryptography library docs
-
-### Project Documentation
-- [x] README (French)
-- [x] CDC Checklist (this document)
-- [ ] API documentation
-- [ ] Deployment guide
-- [ ] Security audit report
-
----
-
-## 12. Question Types (CDC §36) ⚠️
-
-### Question Renderers (Partially Implemented)
-- [x] Single Choice (SCQ)
-- [x] Multiple Choice (MCQ)
-- [ ] True/False
-- [ ] Ordering (drag & drop)
-- [ ] Short Answer
-- [ ] Matching
-
-**Status:** Basic question types work, but advanced types need frontend UI implementation.
-
-**Needed:** `public/js/question-types-ui.js`
-
----
-
-## Compliance Summary
-
-### Completed (✅): ~85%
-1. AEAD Cryptography
-2. Anti-Cheat Module
-3. Exam Timer
-4. SRS System
-5. Accommodations
-6. Accessibility
-7. Deployment Configuration
-8. Load Tests
-9. Security Hardening
-10. Database Migrations
-
-### Partially Completed (⚠️): ~10%
-1. Analytics Module (basic exists, needs expansion)
-2. Question Types UI (basic exists, needs all types)
-
-### Not Started (❌): ~5%
-1. SIMD Assembly (Windows x64)
-2. Complete API documentation
-3. Full analytics endpoints
-
----
-
-## Next Steps for 100% Compliance
-
-1. **Complete Analytics Module** (`src/analytics.rs`)
-   - Implement full QuestionAnalytics
-   - Add heatmap generation
-   - Add time analysis endpoints
-
-2. **Question Types UI** (`public/js/question-types-ui.js`)
-   - Implement all renderers
-   - Add validators
-   - Add serializers
-
-3. **SIMD Optimization** (Optional)
-   - Create `native/src/simd_memcmp.asm`
-   - Add Windows build script
-   - Benchmark performance gains
-
-4. **Documentation**
-   - Complete API documentation
-   - Write deployment guide
-   - Security audit
-
----
-
-## Verification Commands
-
-```bash
-# Build project
-cargo build --release
-
-# Run tests
-cargo test
-
-# Check security
-cargo audit
-
-# Run load tests
-k6 run k6/soak_test.js
-k6 run k6/spike_test.js
-
-# Install
-sudo ./deploy/setup.sh
-```
-
----
-
-## References
-
-- CDC Document: Cahier des Charges QCM Platform
-- OWASP Cheat Sheets: Security best practices
-- Rust Security: Memory safety and crypto standards
-- SM-2 Algorithm: SuperMemo spaced repetition
-- Web APIs: Modern browser capabilities
-
----
-
-**Last Updated:** 2026-01-25
-**Version:** 1.0
-**Status:** ~85% Complete

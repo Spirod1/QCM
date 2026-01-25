@@ -26,6 +26,7 @@ pub fn router() -> axum::Router<crate::state::AppState> {
         .route("/admin/exam/:exam_version_id/access_link", post(crate::access_links::post_create_access_link))
         .route("/admin/exam/:exam_version_id/access_links", get(crate::access_links::get_list_access_links))
         .route("/admin/access_link/:link_id/revoke", post(crate::access_links::post_revoke_access_link))
+        .route("/admin/access_link/:link_id/qr", get(crate::access_links::get_access_link_qr))
         .route("/admin/stats", get(get_stats))
         .route("/admin/exams", get(get_exams))
         .route("/admin/exam/:exam_version_id/draft", get(get_exam_draft).post(post_exam_draft))

@@ -47,7 +47,7 @@ const AccessManager = {
                 </div>
                 <div class="access-card-actions">
                     <button class="btn btn-sm btn-info" onclick="AccessManager.copyLink('${link.token}')">📋 Copier</button>
-                    <button class="btn btn-sm btn-secondary" onclick="AccessManager.showQR('${link.token}')">📱 QR Code</button>
+                    <button class="btn btn-sm btn-secondary" onclick="AccessManager.showQR('${link.link_id}')">📱 QR Code</button>
                     <button class="btn btn-sm btn-danger" onclick="AccessManager.revokeLink('${link.link_id}')">🗑️ Révoquer</button>
                 </div>
             </div>
@@ -159,10 +159,16 @@ const AccessManager = {
         showToast('📋 Lien copié !');
     },
     
-    showQR(token) {
-        // Utiliser une lib QR ou API externe
-        const url = `${window.location.origin}/join/${token}`;
-        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
+    async showQR(linkId) {
+        // Get QR code from our backend
+        const resp = await fetch(`/admin/access_link/${linkId}/qr`);
+        if (!resp.ok) {
+            showToast('❌ Erreur lors de la génération du QR code');
+            return;
+        }
+        
+        const svg = await resp.text();
+        const url = `${window.location.origin}/code/${linkId}`;
         
         const modal = document.createElement('div');
         modal.className = 'modal-overlay';
@@ -172,13 +178,39 @@ const AccessManager = {
                     <h2>📱 QR Code</h2>
                     <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">×</button>
                 </div>
-                <div class="modal-body" style="text-align: center;">
-                    <img src="${qrUrl}" alt="QR Code" style="max-width: 200px;">
-                    <p style="margin-top: 12px; word-break: break-all;">${url}</p>
+                <div class="modal-body" style="text-align: center; padding: 20px;">
+                    <div class="qr-code-container" style="display: inline-block; padding: 20px; background: white; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                        ${svg}
+                    </div>
+                    <p style="margin-top: 16px; font-size: 14px; color: #666;">
+                        Scannez ce code QR pour accéder à l'examen
+                    </p>
+                    <button class="btn btn-sm btn-primary" style="margin-top: 12px;" onclick="AccessManager.downloadQR('${linkId}')">
+                        📥 Télécharger
+                    </button>
                 </div>
             </div>
         `;
         document.body.appendChild(modal);
+    },
+    
+    async downloadQR(linkId) {
+        const resp = await fetch(`/admin/access_link/${linkId}/qr`);
+        if (!resp.ok) return;
+        
+        const svg = await resp.text();
+        const blob = new Blob([svg], { type: 'image/svg+xml' });
+        const url = URL.createObjectURL(blob);
+        
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `qr-code-${linkId}.svg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        
+        showToast('✅ QR code téléchargé');
     },
     
     async revokeLink(linkId) {
