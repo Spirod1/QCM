@@ -1798,7 +1798,7 @@ let t0 = std::time::Instant::now();
 
 
 
-async fn post_seal(
+pub async fn post_seal(
     State(state): State<AppState>,
     Path(exam_version_id): Path<String>,
     headers: HeaderMap,

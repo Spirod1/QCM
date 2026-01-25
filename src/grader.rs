@@ -20,11 +20,23 @@ pub struct CohortFilterQuery {
     pub run_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct AnonymizedResult {
+    pub candidate_number: i32,
+    pub attempt_id: String,
+    pub score_total_milli: i64,
+    pub score_max_milli: i64,
+    pub score_percent: f64,
+    pub sealed_at_ms: i64,
+    pub violations: i64,
+}
+
 
 pub fn router() -> axum::Router<crate::state::AppState> {
     use axum::routing::{get, post};
     axum::Router::new()
         .route("/grader/exam/:exam_version_id/results", get(get_results))
+        .route("/grader/exam/:exam_version_id/results/anonymized", get(get_exam_results_anonymized))
         .route("/grader/exam/:exam_version_id/analytics", get(get_analytics))
         .route("/grader/exam/:exam_version_id/sessions", get(get_sessions))
         .route("/grader/exam/:exam_version_id/regrade", post(post_regrade))
@@ -164,6 +176,55 @@ pub async fn get_results(
         out.push(row.map_err(internal_err)?);
     }
     Ok(Json(out))
+}
+
+pub async fn get_exam_results_anonymized(
+    State(state): State<crate::state::AppState>,
+    Path(exam_version_id): Path<String>,
+    Extension(ctx): Extension<AuthContext>,
+) -> Result<Json<Vec<AnonymizedResult>>, AppError> {
+    use crate::models::Role;
+    
+    if ctx.role != Role::Grader && ctx.role != Role::Admin {
+        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Grader or Admin role required"));
+    }
+    
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let mut stmt = conn.prepare(
+        "SELECT attempt_id, score_total_milli, score_max_milli, sealed_at_ms, violations
+         FROM attempts 
+         WHERE exam_version_id = ? AND state IN ('SEALED', 'AUTO_SEALED')
+         ORDER BY sealed_at_ms ASC"
+    ).map_err(internal_err)?;
+    
+    let mut results = Vec::new();
+    let mut candidate_num = 1;
+    
+    for row in stmt.query_map([&exam_version_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)?
+        ))
+    }).map_err(internal_err)? {
+        let (attempt_id, score, max_score, sealed_at, violations) = row.map_err(internal_err)?;
+        let percent = if max_score > 0 { (score as f64 / max_score as f64) * 100.0 } else { 0.0 };
+        
+        results.push(AnonymizedResult {
+            candidate_number: candidate_num,
+            attempt_id,
+            score_total_milli: score,
+            score_max_milli: max_score,
+            score_percent: percent,
+            sealed_at_ms: sealed_at,
+            violations,
+        });
+        candidate_num += 1;
+    }
+    
+    Ok(Json(results))
 }
 
 #[derive(Debug, Serialize)]
