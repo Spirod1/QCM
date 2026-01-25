@@ -99,6 +99,9 @@ auto_seal_offline_continuous_ms = 0
 # Randomisation
 randomize_questions_default = true
 max_run_per_tag = 2
+# CDC §8: Intelligent spacing to avoid clustering similar questions
+intelligent_spacing = true
+min_tag_spacing = 3
 
 # Visibilité score étudiant (EXAMEN)
 score_visible_to_student_default = false

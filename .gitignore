@@ -9,6 +9,32 @@ native/**/*.a
 native/tests/test_simd
 
 # IDEs
+/target/
+*.swp
+*.swo
+*~
+.DS_Store
+# Rust build artifacts
+/target/
+Cargo.lock
+
+# SQLite databases
+*.db
+*.db-shm
+*.db-wal
+
+# Local data
+/data/
+/db/
+
+# Logs
+*.log
+
+# Environment
+.env
+.env.local
+
+# IDE
 .vscode/
 .idea/
 *.swp
@@ -18,3 +44,16 @@ native/tests/test_simd
 # OS
 .DS_Store
 Thumbs.db
+
+# Build outputs
+/bin/*.exe
+/bin/*.dll
+
+# Certificates
+/certs/*.pem
+/certs/*.key
+/certs/*.crt
+
+# Temporary files
+/tmp/
+*.tmp

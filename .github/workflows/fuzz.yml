@@ -1,0 +1,53 @@
+name: Fuzzing
+
+on:
+  schedule:
+    - cron: '0 3 * * *'  # Daily at 3 AM UTC
+  workflow_dispatch:  # Allow manual triggering
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+        
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz
+        
+      - name: Run fuzzer (time-limited)
+        run: |
+          cd tools/fuzz
+          # Run for 5 minutes (300 seconds)
+          cargo +nightly fuzz run expk_extract -- -max_total_time=300 || true
+        continue-on-error: true
+        
+      - name: Check for crashes
+        id: check_crashes
+        run: |
+          if [ -d tools/fuzz/fuzz/artifacts/expk_extract ] && [ "$(ls -A tools/fuzz/fuzz/artifacts/expk_extract 2>/dev/null)" ]; then
+            echo "crashes_found=true" >> $GITHUB_OUTPUT
+            echo "❌ Fuzzing found crashes!"
+            exit 1
+          else
+            echo "crashes_found=false" >> $GITHUB_OUTPUT
+            echo "✅ No crashes found"
+          fi
+          
+      - name: Archive crash artifacts
+        if: failure() && steps.check_crashes.outputs.crashes_found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes-${{ github.run_number }}
+          path: tools/fuzz/fuzz/artifacts/
+          retention-days: 30
+          
+      - name: Comment on failure
+        if: failure() && steps.check_crashes.outputs.crashes_found == 'true'
+        run: |
+          echo "::warning::Fuzzing discovered crashes. Review artifacts for details."

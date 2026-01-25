@@ -142,6 +142,12 @@ pub liveness_budget_window_ms: u64,
     pub randomize_questions_default: bool,
     pub max_run_per_tag: u32,
     pub score_visible_to_student_default: bool,
+    
+    // CDC §8: Intelligent spacing
+    #[serde(default = "default_intelligent_spacing")]
+    pub intelligent_spacing: bool,
+    #[serde(default = "default_min_tag_spacing")]
+    pub min_tag_spacing: usize,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -415,6 +421,10 @@ fn default_overload_autosave_gc_queue_depth_degraded() -> i64 { 500 }
 
 
 fn default_freeze_file_path() -> PathBuf { PathBuf::from("var/run/qcm_exam.freeze") }
+
+// Randomization defaults (CDC §8)
+fn default_intelligent_spacing() -> bool { true }
+fn default_min_tag_spacing() -> usize { 3 }
 
 // Security hardening defaults (CDC Step22)
 fn default_mfa_required_for_roles() -> Vec<String> { vec!["admin".to_string(), "grader".to_string()] }
