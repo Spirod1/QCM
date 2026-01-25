@@ -1,0 +1,78 @@
+{
+  "schema": "exam_draft_v1",
+  "title": "Examen Démo v1 (exemple)",
+  "duration_ms": 600000,
+  "question_order_random": true,
+  "score_visible_to_student": false,
+  "questions": [
+    {
+      "qtype": "SCQ",
+      "stem": "Rust: quel mot-clé déclare une variable immuable ?",
+      "choices": [
+        {
+          "text": "let"
+        },
+        {
+          "text": "mut"
+        },
+        {
+          "text": "const"
+        }
+      ],
+      "answer": {
+        "scq_index": 0
+      },
+      "tags": [
+        "rust"
+      ],
+      "weight_milli": 10000
+    },
+    {
+      "qtype": "TF",
+      "stem": "TLS protège contre l'écoute passive sur le réseau.",
+      "choices": [
+        {
+          "text": "Vrai"
+        },
+        {
+          "text": "Faux"
+        }
+      ],
+      "answer": {
+        "tf_value": true
+      },
+      "tags": [
+        "secu"
+      ],
+      "weight_milli": 10000
+    },
+    {
+      "qtype": "MCQ",
+      "stem": "Sélectionnez des propriétés de l'AES-GCM",
+      "choices": [
+        {
+          "text": "Chiffrement authentifié"
+        },
+        {
+          "text": "Mode bloc CBC"
+        },
+        {
+          "text": "Nonce requis"
+        },
+        {
+          "text": "Basé sur RSA"
+        }
+      ],
+      "answer": {
+        "mcq_indices": [
+          0,
+          2
+        ]
+      },
+      "tags": [
+        "crypto"
+      ],
+      "weight_milli": 12000
+    }
+  ]
+}

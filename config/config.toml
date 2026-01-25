@@ -1,0 +1,179 @@
+# QCM Platform v1 - config.toml
+# Windows 10/11 : utilisez les scripts .bat dans /scripts (build.bat, init.bat, run.bat, stop.bat)
+
+[server]
+listen = "127.0.0.1:8080"
+public_dir = "public"
+data_dir = "data"
+# IMPORTANT: doit être exactement l'origin utilisé par le navigateur (scheme://host:port)
+base_url = "http://127.0.0.1:8080"
+# HTTP body limit (hard cap) enforced by axum. Keep <= 1 MiB for Raspberry.
+request_body_max_bytes = 1048576
+shutdown_grace_seconds = 5
+
+[limits]
+# Hard cap for any HTTP request body (bytes). Protects RAM/IO under overload.
+max_request_body_bytes = 1048576 # 1 MiB
+# Maximum serialized manifest size produced for packs (bytes).
+max_manifest_bytes = 250000
+# Maximum number of answer deltas accepted in a single autosave request.
+max_autosave_items = 200
+
+
+
+[overload]
+# Admission control / mode dégradé (priorité EXAM).
+enabled = true
+# Cap dur inflight total (critique + non-critique).
+max_inflight_total = 512
+# Cap inflight non-critique (admin/grader/training/mfa...). Au-delà => 503 immédiat.
+max_inflight_non_critical = 32
+# Header Retry-After (secondes) pour les rejets non-critiques.
+degraded_retry_after_seconds = 1
+# Anti-flapping : maintient le mode dégradé au moins cette durée.
+hysteresis_ms = 1500
+# Signal optionnel: profondeur de file autosave group-commit au-delà de laquelle on force le mode dégradé.
+autosave_gc_queue_depth_degraded = 500
+
+
+[db]
+path = "db/qcm.sqlite"
+busy_timeout_ms = 2000
+journal_mode = "WAL"
+synchronous = "FULL"
+foreign_keys = true
+
+[security]
+# "header" = dev (Authorization: Bearer <token>)
+# "cookie" = prod (cookie HttpOnly + CSRF + TLS)
+auth_mode = "header"
+cookie_name = "qcm_session"
+cookie_secure = true
+cookie_same_site = "Strict"
+session_ttl_minutes = 720
+csrf_header_name = "x-csrf-token"
+require_origin = true
+
+# CDC Step22: MFA enforcement + session hardening
+mfa_required_for_roles = ["admin", "grader"]
+mfa_pre_session_ttl_minutes = 5
+mfa_allow_disable = false
+
+# Session idle timeout (applied to roles in mfa_required_for_roles)
+session_idle_minutes = 30
+# Single active session per user (applied globally; existing behavior)
+single_session_per_user = true
+
+# IMPORTANT: changez ces secrets en prod (32 bytes base64 standard)
+root_secret_b64 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+ed25519_seed_b64 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+ed25519_kid = "ed25519-demo-1"
+
+# Optional: historical public keys for verifying older receipts/tokens after key rotation.
+# [[security.ed25519_verify_keys]]
+# kid = "ed25519-previous-1"
+# public_key_b64 = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
+
+[exam]
+# Fenêtre N questions en clair côté client
+window_size = 6
+
+# Décisions figées (CDC)
+heartbeat_interval_ms = 3000
+hb_timeout_ms = 10000
+server_offline_lock_ms = 10000
+flap_window_ms = 300000
+flap_budget_ms = 30000
+unlock_token_ttl_ms = 15000
+
+# Anti-triche (CDC)
+warn_threshold_1 = 1
+warn_threshold_2 = 2
+autosell_threshold = 3
+
+# Auto-seal (v1)
+auto_seal_violations_max = 5
+# 0 = désactivé (sanction offline prolongée hors v1)
+auto_seal_offline_continuous_ms = 0
+
+# Randomisation
+randomize_questions_default = true
+max_run_per_tag = 2
+
+# Visibilité score étudiant (EXAMEN)
+score_visible_to_student_default = false
+
+[training]
+public_decks_dir = "data/training/public_decks"
+personal_decks_enabled = true
+images_same_origin_only_default = true
+image_allowlist_hosts = []
+
+[tls]
+enable = false
+cert_path = "certs/server.crt.pem"
+key_path = "certs/server.key.pem"
+
+# --- CDC Spec Lock (Step16) ---
+# Objectif: rendre les exigences CDC configurables/exécutables sans changer le comportement par défaut.
+[cdc]
+# dev | staging | prod (usage: badge UI + logs)
+environment = "dev"
+
+[cdc.durability]
+# CDC: scellage ACK => durable (non négociable)
+seal_ack_requires_durable = true
+# CDC: autosave ACK durable par défaut (compat existant).
+autosave_ack_requires_durable = true
+# none | batch | immediate (default immediate = compat existant)
+heartbeat_durable_mode = "immediate"
+# Utilisé seulement si heartbeat_durable_mode = "batch"
+heartbeat_flush_interval_ms = 10000
+
+# Step26: group-commit autosave writes (default OFF).
+autosave_group_commit_enabled = false
+# Collect autosaves for up to this window (ms) into one durable transaction (only if enabled).
+autosave_group_commit_window_ms = 15
+# Max autosaves per batch transaction (safety cap).
+autosave_group_commit_max_batch = 200
+# Max queued autosave jobs before applying backpressure (503).
+autosave_group_commit_max_queue = 5000
+
+[cdc.runtime]
+# CDC: interval heartbeat côté client (default doit matcher l'existant)
+heartbeat_interval_ms = 1000
+# CDC: timeout/"grâce" pour considérer la requête heartbeat comme perdue (default = existant client)
+offline_grace_ms = 10000
+# Miroir informatif côté client. La limite appliquée côté serveur reste [server].request_body_max_bytes.
+max_request_body_bytes = 65536
+# Budget pack chiffré (contrat doc). Non imposé côté serveur à ce stade.
+max_pack_bytes = 16777216  # 16 MiB
+
+[cdc.slo]
+# SLO contractuels (docs) — utilisés pour les rapports et les tests de charge (k6).
+target_p95_ms_exam_heartbeat = 30
+target_p95_ms_exam_autosave = 100
+target_p95_ms_exam_seal = 150
+target_p99_ms_exam_any = 220
+# Taux max de 5xx sur fenêtre d'examen (0.001 = 0.1%)
+max_5xx_rate = 0.001
+# --- RGPD opérationnel (Step20) ---
+[rgpd]
+# Rétention des tentatives (purge CLI). 365j = contractuel par défaut.
+retention_attempts_days = 365
+# Rétention audit (chaîne append-only). Par défaut 365j mais v1 ne purge pas l'audit_log (voir docs/rgpd.md).
+retention_audit_days = 365
+
+# Autoriser la pseudonymisation (conserve l'historique académique, désactive l'utilisateur).
+allow_pseudonymization = true
+
+# HARD DELETE interdit par défaut (danger: contraintes FK + preuves académiques).
+hard_delete_enabled = false
+
+# Export : minimisation par défaut. Les events d'attempt sont exclus (risque secrets/payload).
+export_include_attempt_events = false
+# Les receipts de scellage sont des preuves académiques : inclus par défaut.
+export_include_seal_receipts = true
+
+# Purge : ne supprime que des tentatives scellées (évite toute tentative active).
+purge_only_sealed_attempts = true

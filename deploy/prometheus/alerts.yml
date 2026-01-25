@@ -1,0 +1,29 @@
+groups:
+  - name: qcm-alerts
+    rules:
+      - alert: QcmHttp5xxRateHigh
+        expr: rate(qcm_http_requests_total{status_class="5xx"}[1m]) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "QCM HTTP 5xx rate high"
+          description: "5xx responses > 1/s for 2m. Check logs and /readyz."
+
+      - alert: QcmSubmitLatencyP99High
+        expr: histogram_quantile(0.99, sum by (le) (rate(qcm_http_request_duration_seconds_bucket{route="/exam/submit"}[5m]))) > 0.22
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "QCM /exam/submit p99 latency high"
+          description: "p99 > 220ms over 5m. Check DB contention and qcm_db_tx_duration_seconds."
+
+      - alert: QcmDbTxErrors
+        expr: rate(qcm_db_tx_total{outcome="err"}[1m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "QCM DB transaction errors"
+          description: "DB tx errors detected. Investigate SQLITE_BUSY, disk, and WAL checkpoint."

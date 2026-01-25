@@ -1,0 +1,392 @@
+# QCM Platform v1 (Windows 10/11)
+
+Plateforme **QCM / EXAM** + **Training**.
+
+- Front: **HTML/CSS/JS vanilla** (aucun framework).
+- Back: **Rust (axum/tokio/tower)** = source de vérité (auth, autorisations, chrono officiel, scoring, scellage, anti-rejeu, analytics, audit, persistance).
+- DB: **SQLite WAL** + migrations.
+- Mode **EXAMEN**: **les réponses correctes ne sont jamais envoyées au client**, et ne sont jamais dérivables via un secret côté client.
+- Mode **TRAINING**: feedback immédiat + explications + decks perso **local-first** (IndexedDB), import/export JSON v1.
+
+> Note importante (environnement de génération) : le dépôt est complet, mais **la compilation Rust n’est pas possible dans l’environnement d’export**. Sur Windows, construisez `qcm_server.exe` (commande indiquée ci-dessous), puis lancez les scripts .bat.
+
+---
+
+## Arborescence livrée
+
+```
+QCM_Platform_v1/
+  bin/                 # qcm_server.exe (à compiler sous Windows si absent)
+  config/config.toml
+  certs/               # TLS optionnel (gen_cert.bat (ou gen_cert.ps1))
+  db/migrations/
+  data/
+    training/public_decks/
+    training/deck_schema_v1.json
+    examples/          # drafts & exemples JSON
+  public/              # front vanilla
+  scripts/
+    build.bat init.bat run.bat stop.bat gen_cert.bat
+    init.ps1 run.ps1 stop.ps1 gen_cert.bat (ou gen_cert.ps1)  # (optionnel)
+    tests/
+  src/ Cargo.toml      # code serveur Rust
+  README_FR.md
+  LICENSE
+```
+
+---
+
+## Prérequis Windows
+
+- Windows 10/11
+- PowerShell 5+ (ou PowerShell 7)
+- (Si `bin/qcm_server.exe` absent) Rust toolchain:
+  - installer Rust via rustup (MSVC recommandé)
+  - puis `cargo build --release`
+
+---
+
+## Build (si nécessaire)
+
+Dans `QCM_Platform_v1/` :
+
+```powershell
+# build release
+cargo build --release
+
+# copier l'exe dans /bin
+Copy-Item .\target\release\qcm_server.exe .\bin\qcm_server.exe -Force
+```
+
+---
+
+## Démarrage rapide
+
+### 1) Initialiser DB + secrets + comptes (+ exemples)
+
+```bat
+cd /d C:\QCM_Platform_v1
+scripts\init.bat
+```
+
+Par défaut, `init.bat` (ou `init.ps1`) :
+- génère `root_secret_b64` + `ed25519_seed_b64` (32 bytes base64) et les injecte dans `config/config.toml`
+- crée la DB SQLite (migrations)
+- crée 3 comptes :
+  - admin: `admin / admin123!`
+  - grader: `grader / grader123!`
+  - student: `student / student123!`
+- seed un exemple :
+  - 1 examen publié (state PREOPEN)
+  - 1 deck training public
+
+> **À faire en prod** : changez les mots de passe, activez TLS, activez `auth_mode="cookie"` et CSRF.
+
+### 2) Lancer le serveur
+
+```bat
+scripts\run.bat
+```
+
+Serveur par défaut: `http://127.0.0.1:8080/`
+
+### 3) Ouvrir le client
+
+Ouvrez :
+- `http://127.0.0.1:8080/`
+
+---
+
+## TLS (optionnel v1)
+
+### Générer un cert auto-signé
+
+```bat
+scripts\gen_cert.bat
+```
+
+Puis éditez `config/config.toml` :
+
+```toml
+[tls]
+enable = true
+cert_path = "certs/server.crt.pem"
+key_path = "certs/server.key.pem"
+```
+
+Relancez `run.ps1`.
+
+> En prod : utilisez un certificat valide. En local, l’auto-signé suffit.
+
+---
+
+## Concepts clés sécurité (EXAM)
+
+### Aucune réponse correcte côté client
+
+- Le **pack EXAM** téléchargé en PREOPEN contient :
+  - manifest non sensible (ids, tags, type, ordre, tailles)
+  - blocs **chiffrés AES-GCM**, 1 bloc = 1 question (stem + choices + tags + weight)
+- **Aucune clé de déchiffrement complète** n’est persistée côté client :
+  - déverrouillage par fenêtres (window N) via `/unlock_window`
+  - le serveur délivre un **unlock token** court TTL
+  - si la connectivité est perdue : le client purge l’UI + caches + clés en mémoire
+
+### Anti-rejeu + séquençage
+
+- Tous les endpoints sensibles `heartbeat / unlock_window / autosave / seal / event` utilisent un `seq` monotone.
+- Le serveur rejette `seq <= last_client_seq`.
+
+### Chrono officiel = serveur
+
+- `READY` démarre le chrono officiel (`started_at_ms`) côté serveur.
+- Le client affiche un temps local **calé** sur `server_now_ms`.
+
+### Seal durable
+
+- `POST /seal` :
+  - vérifie l’ACK serveur `last_server_ack_seq` vs `client_last_ack_seq`
+  - commit DB durable (SQLite WAL)
+  - calcule score serveur
+  - retourne un **receipt signé** (ed25519)
+
+---
+
+## Workflow EXAMEN
+
+### Admin : créer + publier un examen
+
+#### Option A : UI minimal (recommandé en démo)
+- Connectez-vous en Admin via la page d’accueil
+- “Sauver draft” puis “Publier”
+- Notez `exam_version_id`
+
+#### Option B : curl / PowerShell
+
+Créer un draft :
+```powershell
+$token = (Invoke-RestMethod -Method Post http://127.0.0.1:8080/admin/login -ContentType "application/json" -Body (@{username="admin";password="admin123!"}|ConvertTo-Json)).session_token
+$h = @{ Authorization="Bearer $token" }
+
+$draft = Get-Content .\data\examples\exam_example_draft.json -Raw | ConvertFrom-Json
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/admin/qcm -Headers $h -ContentType "application/json" -Body (@{exam_id=$null;draft=$draft}|ConvertTo-Json -Depth 20)
+```
+
+Publier :
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/admin/qcm/exam_example_v1/publish -Headers $h -ContentType "application/json" -Body "{}"
+```
+
+### Admin : gate
+
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/admin/exam/<exam_version_id>/arm   -Headers $h -ContentType "application/json" -Body "{}"
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/admin/exam/<exam_version_id>/start -Headers $h -ContentType "application/json" -Body "{}"
+Invoke-RestMethod -Method Post http://127.0.0.1:8080/admin/exam/<exam_version_id>/close -Headers $h -ContentType "application/json" -Body "{}"
+```
+
+### Étudiant : passer un examen (UI)
+
+- Login étudiant
+- “Pré-télécharger (PREOPEN)”
+- “Démarrer (READY)”
+- Répondre → autosave
+- “Sceller maintenant” → receipt signé
+
+Offline :
+- si la connexion est perdue, l’UI se purge et bloque (conformément au CDC)
+
+---
+
+## Workflow TRAINING
+
+- “Training” → decks publics
+- Feedback immédiat
+- “Refaire uniquement erreurs”
+- Deck perso :
+  - Import JSON deck v1 → IndexedDB (namespace par `user_storage_ns` si authentifié, sinon `local_only`)
+  - Export : exporter **un deck** (v1)
+
+Schéma JSON v1 :
+- `data/training/deck_schema_v1.json`
+
+---
+
+## Correcteur (grader)
+
+UI minimal “Correcteur” :
+- Résultats : `/grader/exam/{id}/results`
+- Analytics : `/grader/exam/{id}/analytics` (distractors + timing p50/p95/p99)
+- Regrade : `/grader/exam/{id}/regrade` (audit trail + regrade_runs)
+
+---
+
+## Tests
+
+### 1) Sécurité headers (CSP, etc.)
+
+```powershell
+.\scripts\tests\check_headers.ps1 -BaseUrl "http://127.0.0.1:8080"
+```
+
+### 2) Absence de fuites (payloads JSON EXAM)
+
+```powershell
+.\scripts\tests\no_answers_leak.ps1 -BaseUrl "http://127.0.0.1:8080"
+```
+
+### 3) Offline lock côté serveur (unlock refusé sans heartbeat)
+
+```powershell
+.\scripts\tests\offline_lockdown_server.ps1 -BaseUrl "http://127.0.0.1:8080"
+```
+
+### 4) Charge (k6)
+
+Installer k6, puis :
+
+```powershell
+.\scripts\tests\run_k6.ps1 -Script "load_burst_k6.js" -BaseUrl "http://127.0.0.1:8080" -Vus 200
+.\scripts\tests\run_k6.ps1 -Script "load_soak_k6.js"  -BaseUrl "http://127.0.0.1:8080" -Vus 50 -Duration "2m"
+```
+
+---
+
+## Notes perf v1
+
+- SQLite WAL + busy_timeout
+- Packs EXAM chargés depuis la DB puis chiffrés, et peuvent être mis en cache mémoire (v1 simple)
+- Objectif 1000 connexions : prévoir un mini-PC récent, et ajuster la config (timeouts, journal WAL, etc.)
+
+---
+
+## Sécurité / limites connues v1
+
+- MFA/TOTP admin/grader : cadré mais non implémenté (optionnel v2).
+- Vérification signature `unlock_token` côté client : cadrée (clé publique exposée), mais la v1 UI se concentre sur le flux fonctionnel.
+- Tests “offline purge” automatisés côté navigateur : scriptable via Playwright, mais fourni en manuel/observabilité (UI purge automatique).
+
+---
+
+## Support / Dév
+
+- code serveur : `src/`
+- logs : `RUST_LOG=info`
+- endpoints principaux : voir `src/exam.rs`, `src/admin.rs`, `src/grader.rs`, `src/auth.rs`
+
+## Attempt lifecycle (EXAMEN)
+
+États serveur (DB `attempts.state`) : **PREOPEN → ACTIVE → (LOCKDOWN) → SEALED**.  
+`AUTO_SEALED` est un scellage serveur (ex. expiration) et est traité comme `SEALED` côté API.
+
+### Invariants (routes)
+
+- `POST /exam/:exam_version_id/preopen`
+  - Crée/récupère une tentative **uniquement** si l’examen est `ARMED` ou `RUNNING`.
+  - Invariant DB : une seule tentative non scellée par `(exam_version_id, user_id)`.
+
+- `POST /exam/:exam_version_id/ready`
+  - Transition autorisée : **PREOPEN → ACTIVE**.
+  - **Idempotent** si déjà `ACTIVE` : renvoie l’état actuel (et peut réémettre un `writer_token`), sans réinitialiser `started_at_ms`.
+
+- `POST /exam/:exam_version_id/unlock_window`
+  - Autorisé **uniquement** en `ACTIVE`.
+  - Autorisé en `LOCKDOWN` **seulement** si `incident_mode=true` (sinon refus).
+  - Déverrouillage progressif par **fenêtre N** : `want_window_index <= floor(max_progress/window_size)+1`.
+  - Requête signée **HMAC-SHA256** (secret RAM-only côté client) + `client_seq` monotone anti-rejeu.
+
+- `POST /exam/:exam_version_id/autosave`, `POST /exam/:exam_version_id/heartbeat`, `POST /exam/:exam_version_id/event`
+  - Autorisés **uniquement** en `ACTIVE` ou `LOCKDOWN`.
+  - Jamais en `SEALED` / `AUTO_SEALED`.
+
+- `POST /exam/:exam_version_id/seal`
+  - Transition autorisée : **ACTIVE/LOCKDOWN → SEALED**.
+  - Si déjà scellée, la route est **idempotente** et renvoie le reçu existant (`attempt_seal_receipts`).
+
+### Test non-régression (PowerShell)
+
+Exécuter, serveur démarré :
+
+```powershell
+pwsh -File scripts/tests/attempt_state_machine.ps1
+pwsh -File scripts/tests/heartbeat_hmac_seq.ps1
+pwsh -File scripts/tests/unlock_window_strict.ps1
+```
+
+
+## Scellage (CDC) et reçu signé
+
+- Route: `POST /exam/{exam_version_id}/seal`
+- Réponse: `receipt_json` + `receipt_sig_b64` + `kid` (Ed25519), et éventuellement `score_milli` si autorisé.
+
+Vérification offline (sans dépendances lourdes) :
+
+```powershell
+pwsh -File scripts/tests/seal_receipt.ps1 -BaseUrl "http://127.0.0.1:8080"
+```
+
+Le script utilise `cargo run --bin verify_receipt` pour vérifier la signature Ed25519 à partir de la clé publique fournie par `/public/keys`.
+
+
+## Tests anti-triche (événements)
+
+```powershell
+pwsh -File scripts/tests/anti_cheat_events.ps1 -BaseUrl "http://127.0.0.1:8080"
+```
+
+
+## Persistance CDC (seal/autosave)
+
+- `seal`: réponse envoyée uniquement après commit durable (WAL + synchronous=FULL + transaction IMMEDIATE).
+- `autosave`: synchronous=NORMAL par défaut, mais le serveur force synchronous=FULL au moins une fois par `cfg.exam.autosave_max_risk_ms`.
+
+### Scripts
+
+- Test durabilité seal: `pwsh -File scripts/tests/seal_durable.ps1 -BaseUrl http://127.0.0.1:8080`
+- Load k6 mix (ready+heartbeat+unlock+autosave): `pwsh -File scripts/tests/run_k6.ps1 -Script load_exam_mix_k6.js -BaseUrl http://127.0.0.1:8080`
+
+
+## Security & Perf validation (verrouillage produit)
+
+### Headers sécurité (CSP, HSTS)
+- Middleware `security_headers` active une CSP stricte (pas d'inline) :
+  - `default-src 'self'`
+  - `script-src 'self'`
+  - `object-src 'none'`
+  - `base-uri 'none'`
+  - `frame-ancestors 'none'`
+- HSTS est ajouté **uniquement** si `tls` est activé dans `config.toml`.
+
+### Rate limiting
+- `/login` : token-bucket en mémoire, limité par IP et par couple (IP,username).
+- Routes EXAMEN sensibles :
+  - `/event` : anti-spam (burst toléré, limitation soutenue par attempt).
+  - `/autosave` : anti-spam (≤1Hz attendu, burst toléré).
+
+### Tests adversariaux
+- Aucun leak de réponses/corrections (JSON endpoints) :
+  - `pwsh -File scripts/tests/no_answers_leak.ps1 -BaseUrl http://127.0.0.1:8080`
+- Rejeu / out-of-order (anti-rejeu HMAC+seq) :
+  - Heartbeat : `pwsh -File scripts/tests/heartbeat_hmac_seq.ps1 -BaseUrl http://127.0.0.1:8080`
+  - Unlock : `pwsh -File scripts/tests/unlock_window_strict.ps1 -BaseUrl http://127.0.0.1:8080`
+  - Event : `pwsh -File scripts/tests/replay_event.ps1 -BaseUrl http://127.0.0.1:8080`
+- Offline purge (manuel) :
+  1) Démarrer un examen, déchiffrer 1–2 questions.
+  2) Couper le réseau (ou devtools offline).
+  3) Vérifier : DOM questions vidé + overlay bloquant + clés/buffers purgés.
+  4) Revenir en ligne : le client redemande un `unlock_window` et réhydrate.
+
+### Budgets perf (k6)
+> Important: utiliser des **comptes étudiants distincts** (une session + une tentative active par compte).
+- Burst "1000 starts" (login+preopen+ready+1 heartbeat) :
+  - `USERS_CSV="u1:p1,u2:p2,..."`
+  - `pwsh -File scripts/tests/run_k6.ps1 -Script load_burst_k6.js -Vus 1000 -BaseUrl http://127.0.0.1:8080`
+- Steady-state "1000 heartbeats" :
+  - `pwsh -File scripts/tests/run_k6.ps1 -Script load_soak_k6.js -Vus 1000 -Duration 2m -BaseUrl http://127.0.0.1:8080`
+- Sortie: `scripts/tests/report.txt` (p95/p99 sur `http_req_duration` et sous-métriques taguées).
+
+### Build release (LTO + panic abort)
+- Profil `release` : `panic=abort`, `lto=true`, `codegen-units=1`, `opt-level=3`
+- Commande recommandée:
+  - Windows PowerShell:
+    - `$env:RUSTFLAGS="-C lto -C codegen-units=1 -C opt-level=3"; cargo build --release`

@@ -1,0 +1,58 @@
+# QCM Platform — Caddy TLS reverse-proxy (template)
+#
+# Install (example Debian/Raspberry Pi OS):
+#   sudo apt install -y caddy
+#   sudo install -D -m 0644 artifacts/caddy/Caddyfile /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+#
+# Notes:
+# - Terminate TLS here, proxy to the Rust server on localhost:8080.
+# - base_url in /etc/qcm/config.toml MUST match the public origin (https://<host>).
+# - Request body limit should match server.request_body_max_bytes (default 64 KiB).
+
+{
+    # Baseline timeouts to avoid stuck sockets (adjust as needed)
+    servers {
+        read_timeout 30s
+        write_timeout 30s
+        idle_timeout 2m
+    }
+}
+
+# Replace with your real hostname.
+qcm.example.org {
+
+    # TLS:
+    # - public ACME: tls you@example.com
+    # - internal lab: tls internal
+    # tls you@example.com
+
+    # Compression (optional)
+    encode zstd gzip
+
+    # Match server hard limit (default 64 KiB)
+    request_body {
+        max_size 64KiB
+    }
+
+    # Security headers (double layer is OK if app sets them too)
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    }
+
+    reverse_proxy 127.0.0.1:8080 {
+        # Preserve original host/proto for logs and any origin checks
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+        header_up X-Forwarded-For {remote_host}
+
+        transport http {
+            dial_timeout 5s
+            response_header_timeout 10s
+        }
+    }
+}

@@ -1,0 +1,63 @@
+{
+  "version": "1.0",
+  "deck_id": "deck_training_demo_v1",
+  "title": "Training Démo v1",
+  "tags": [
+    "demo",
+    "rust",
+    "crypto"
+  ],
+  "questions": [
+    {
+      "id": "tq1",
+      "type": "SCQ",
+      "prompt": "Rust: quel mot-clé rend une variable mutable ?",
+      "choices": [
+        {
+          "id": "a",
+          "text": "mut"
+        },
+        {
+          "id": "b",
+          "text": "let"
+        },
+        {
+          "id": "c",
+          "text": "static"
+        }
+      ],
+      "answer": {
+        "choice_id": "a"
+      },
+      "explanation": "En Rust, `let mut x = ...` déclare une variable mutable.",
+      "weight_milli": 10000,
+      "tags": [
+        "rust"
+      ]
+    },
+    {
+      "id": "tq2",
+      "type": "TF",
+      "prompt": "AES-GCM fournit confidentialité + intégrité (authentification) en une étape.",
+      "choices": [
+        {
+          "id": "t",
+          "text": "Vrai"
+        },
+        {
+          "id": "f",
+          "text": "Faux"
+        }
+      ],
+      "answer": {
+        "choice_id": "t"
+      },
+      "explanation": "AES-GCM est un mode de chiffrement authentifié (AEAD).",
+      "weight_milli": 10000,
+      "tags": [
+        "crypto"
+      ]
+    }
+  ],
+  "stats": null
+}

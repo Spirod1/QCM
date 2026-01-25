@@ -1,0 +1,49 @@
+#ifndef QCM_NATIVE_H
+#define QCM_NATIVE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Return codes for qcm_b64_std_decode_32.
+#define QCM_B64_OK 0
+#define QCM_B64_BAD_LEN 1
+#define QCM_B64_INVALID_CHAR 2
+#define QCM_B64_BAD_PADDING 3
+
+// Strict standard Base64 decode producing exactly 32 bytes.
+// No allocations. Returns 0 on success, non-zero error code otherwise.
+int qcm_b64_std_decode_32(const char* in, size_t in_len, uint8_t out32[32]);
+
+// Constant-time compare (32 bytes). Returns 1 if equal, 0 otherwise.
+int qcm_ct_eq_32(const uint8_t* a, const uint8_t* b);
+
+// =====================
+// EXPK v1 parsing / extraction (no allocations)
+// Return codes for qcm_expk_extract_block.
+#define QCM_EXPK_OK 0
+#define QCM_EXPK_BAD_MAGIC 1
+#define QCM_EXPK_BAD_LEN 2
+#define QCM_EXPK_OUT_OF_RANGE 3
+#define QCM_EXPK_MALFORMED 4
+
+// Extract block metadata for EXPK v1 packs.
+// - Validates bounds strictly.
+// - Does not return pointers; returns ciphertext offset+len so Rust can slice.
+// Returns 0 on success, non-zero error code otherwise.
+int qcm_expk_extract_block(
+    const uint8_t* pack, size_t pack_len,
+    uint32_t block_index,
+    uint8_t out_nonce12[12],
+    uint64_t* out_ct_off,
+    uint32_t* out_ct_len
+);
+
+#ifdef __cplusplus
+} // extern "C"
+#endif
+
+#endif // QCM_NATIVE_H

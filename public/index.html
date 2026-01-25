@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QCM Platform v1</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Aller au contenu</a>
+  <header class="topbar">
+    <div class="brand">QCM Platform <span class="muted">v1</span></div>
+    <nav class="nav">
+      <button id="navHome" class="navbtn">Accueil</button>
+      <button id="navExam" class="navbtn">Examen</button>
+      <button id="navTraining" class="navbtn">Training</button>
+      <button id="navAdmin" class="navbtn">Admin</button>
+      <button id="navGrader" class="navbtn">Correcteur</button>
+    </nav>
+    <div class="right">
+      <span id="meBadge" class="badge hidden"></span>
+      <button id="logoutBtn" class="navbtn hidden">Logout</button>
+    </div>
+  </header>
+  <div id="warnBanner" class="warn hidden" role="status" aria-live="polite"></div>
+
+
+  <div id="blockingOverlay" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="overlay-card" tabindex="-1">
+      <h3 id="overlayTitle">Hors ligne</h3>
+      <div id="overlayMsg" class="alert danger">Hors ligne — reconnexion…</div>
+      <div id="overlayReason" class="muted"></div>
+      <button id="overlayRetryBtn" class="btn">Réessayer</button>
+    </div>
+  </div>
+
+  <main id="main" class="container">
+    <div id="app"></div>
+  </main>
+  <div id="ariaLivePolite" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="ariaLiveAssert" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
+
+  <footer class="footer">
+    <span class="muted">Sécurité: CSP stricte, pas de framework front, mode EXAM = aucune réponse correcte côté client.</span>
+  </footer>
+
+  <script defer src="/static/idb_training.js"></script>
+  <script defer src="/static/app.js"></script>
+</body>
+</html>
