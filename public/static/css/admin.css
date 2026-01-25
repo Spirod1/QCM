@@ -1,0 +1,668 @@
+/* Admin UI Styles for QCM Platform */
+
+/* ========================================
+   Import/Export - Dropzone
+   ======================================== */
+
+.dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s;
+    background: var(--card);
+    min-height: 200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dropzone.dragover {
+    border-color: var(--ok);
+    background: rgba(46, 204, 113, 0.1);
+}
+
+.dropzone-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.dropzone-icon {
+    color: var(--muted);
+    margin-bottom: 8px;
+}
+
+.dropzone p {
+    margin: 4px 0;
+    color: var(--text);
+}
+
+.dropzone-hint {
+    color: var(--muted);
+    font-size: 14px;
+}
+
+#import-preview,
+#import-progress {
+    padding: 20px;
+}
+
+#import-preview h3 {
+    margin-top: 0;
+    color: var(--text);
+}
+
+#preview-stats p {
+    margin: 8px 0;
+    color: var(--text);
+}
+
+.errors {
+    background: rgba(255, 92, 92, 0.1);
+    border: 1px solid var(--danger);
+    border-radius: 8px;
+    padding: 12px;
+    margin: 12px 0;
+}
+
+.errors h4 {
+    margin: 0 0 8px 0;
+    color: var(--danger);
+}
+
+.errors p {
+    margin: 4px 0;
+    font-size: 14px;
+    color: var(--text);
+}
+
+.preview-question {
+    background: var(--btn);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin: 8px 0;
+}
+
+.progress-bar {
+    width: 100%;
+    height: 8px;
+    background: var(--btn);
+    border-radius: 4px;
+    overflow: hidden;
+    margin: 16px 0;
+}
+
+.progress-fill {
+    height: 100%;
+    background: var(--ok);
+    width: 0%;
+    transition: width 0.3s;
+    animation: progress-animation 2s infinite;
+}
+
+@keyframes progress-animation {
+    0% { width: 0%; }
+    50% { width: 70%; }
+    100% { width: 100%; }
+}
+
+/* ========================================
+   Preview Overlay
+   ======================================== */
+
+#preview-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--bg);
+    z-index: 9999;
+    overflow-y: auto;
+}
+
+.preview-container {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 0;
+}
+
+.preview-banner {
+    background: var(--warn);
+    color: var(--bg);
+    text-align: center;
+    padding: 12px;
+    font-weight: bold;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+}
+
+.preview-header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    flex: 1;
+}
+
+.preview-timer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 1.3rem;
+    font-weight: bold;
+    color: var(--ok);
+}
+
+.timer-label {
+    font-size: 0.7rem;
+    color: var(--muted);
+    font-weight: normal;
+}
+
+.btn-close {
+    background: var(--danger);
+    border: none;
+    color: white;
+    padding: 8px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 1rem;
+}
+
+.btn-close:hover {
+    opacity: 0.8;
+}
+
+.preview-progress {
+    padding: 16px 20px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.progress-dots {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.progress-dots .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--btn);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.progress-dots .dot:hover {
+    transform: scale(1.2);
+}
+
+.progress-dots .dot.active {
+    background: var(--ok);
+    border-color: var(--ok);
+}
+
+#preview-question-container {
+    padding: 20px;
+    min-height: 400px;
+}
+
+.question {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+}
+
+.question-stem {
+    font-size: 1.1rem;
+    margin-bottom: 20px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+}
+
+.question-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.question-tags {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+
+.tag {
+    display: inline-block;
+    background: var(--btn);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    margin-right: 6px;
+}
+
+.preview-nav {
+    padding: 20px;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    position: sticky;
+    bottom: 0;
+    background: var(--card);
+    border-top: 1px solid var(--border);
+}
+
+/* ========================================
+   Modal
+   ======================================== */
+
+.modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+    padding: 20px;
+}
+
+.modal-content {
+    background: var(--card);
+    padding: 24px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    max-width: 500px;
+    width: 100%;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.modal-lg {
+    max-width: 700px;
+}
+
+.modal-content h2 {
+    margin-top: 0;
+    color: var(--text);
+}
+
+.form-group {
+    margin-bottom: 16px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--text);
+    font-weight: 500;
+}
+
+.form-group input[type="text"],
+.form-group input[type="number"],
+.form-group input[type="datetime-local"],
+.form-group select,
+.form-group textarea {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--btn);
+    color: var(--text);
+}
+
+.form-group textarea {
+    min-height: 100px;
+    resize: vertical;
+    font-family: inherit;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    cursor: pointer;
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: auto;
+}
+
+.modal-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 20px;
+    justify-content: flex-end;
+}
+
+/* ========================================
+   Data Tables
+   ======================================== */
+
+.cohorts-header,
+.runs-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.cohorts-header h2,
+.runs-header h2 {
+    margin: 0;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.data-table thead {
+    background: var(--btn);
+}
+
+.data-table th,
+.data-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+}
+
+.data-table th {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.data-table tbody tr:hover {
+    background: var(--btn);
+}
+
+.data-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+/* ========================================
+   Buttons
+   ======================================== */
+
+.btn {
+    background: var(--btn);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+    transition: all 0.2s;
+}
+
+.btn:hover:not(:disabled) {
+    background: var(--btn2);
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.btn-primary {
+    background: #2563eb;
+    border-color: #1d4ed8;
+    color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+.btn-secondary {
+    background: var(--btn);
+    border-color: var(--border);
+}
+
+.btn-success {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: white;
+}
+
+.btn-success:hover {
+    opacity: 0.9;
+}
+
+.btn-warning {
+    background: var(--warn);
+    border-color: var(--warn);
+    color: var(--bg);
+}
+
+.btn-warning:hover {
+    opacity: 0.9;
+}
+
+.btn-danger {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: white;
+}
+
+.btn-danger:hover {
+    opacity: 0.9;
+}
+
+.btn-sm {
+    padding: 6px 10px;
+    font-size: 12px;
+    margin: 0 4px;
+}
+
+/* ========================================
+   Status Badges
+   ======================================== */
+
+.status-badge {
+    display: inline-block;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.status-scheduled {
+    background: rgba(37, 99, 235, 0.2);
+    color: #3b82f6;
+    border: 1px solid #3b82f6;
+}
+
+.status-open {
+    background: rgba(46, 204, 113, 0.2);
+    color: var(--ok);
+    border: 1px solid var(--ok);
+}
+
+.status-closed {
+    background: rgba(255, 92, 92, 0.2);
+    color: var(--danger);
+    border: 1px solid var(--danger);
+}
+
+/* ========================================
+   Accommodations
+   ======================================== */
+
+fieldset {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+}
+
+fieldset legend {
+    padding: 0 8px;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.range-container {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.range-container input[type="range"] {
+    flex: 1;
+    width: auto;
+}
+
+.range-value {
+    min-width: 50px;
+    text-align: right;
+    font-weight: bold;
+    color: var(--ok);
+}
+
+.hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 4px 0 0 0;
+}
+
+/* ========================================
+   Toast Notifications
+   ======================================== */
+
+.toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    padding: 12px 20px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--text);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    transform: translateY(100px);
+    opacity: 0;
+    transition: all 0.3s;
+    z-index: 10001;
+}
+
+.toast.show {
+    transform: translateY(0);
+    opacity: 1;
+}
+
+.toast-success {
+    border-color: var(--ok);
+}
+
+.toast-error {
+    border-color: var(--danger);
+}
+
+/* ========================================
+   Responsive Design
+   ======================================== */
+
+@media (max-width: 768px) {
+    .modal-content {
+        padding: 16px;
+    }
+    
+    .preview-header {
+        flex-direction: column;
+        text-align: center;
+    }
+    
+    .preview-header h1 {
+        font-size: 1.2rem;
+    }
+    
+    .data-table {
+        font-size: 12px;
+    }
+    
+    .data-table th,
+    .data-table td {
+        padding: 8px;
+    }
+    
+    .btn-sm {
+        padding: 4px 6px;
+        font-size: 10px;
+    }
+    
+    .cohorts-header,
+    .runs-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+    }
+}
+
+/* ========================================
+   Admin Tab Styles
+   ======================================== */
+
+.admin-tabs {
+    display: flex;
+    gap: 8px;
+    margin: 16px 0;
+    flex-wrap: wrap;
+}
+
+.admin-tab {
+    padding: 10px 16px;
+    border: 1px solid var(--border);
+    background: var(--btn);
+    color: var(--text);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.admin-tab:hover {
+    background: var(--btn2);
+}
+
+.admin-tab.active {
+    background: #2563eb;
+    border-color: #1d4ed8;
+    color: white;
+}
+
+.admin-panel {
+    padding: 20px 0;
+}
+
+.admin-panel.hidden {
+    display: none;
+}
