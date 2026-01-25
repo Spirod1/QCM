@@ -15,7 +15,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "signal", "time"] }
 dashmap = "5"
 
-axum = { version = "0.6.20", features = ["macros", "ws", "json"] }
+axum = { version = "0.6.20", features = ["macros", "ws", "json", "multipart"] }
 axum-server = { version = "0.5.1", features = ["tls-rustls"] }
 tower = "0.4.13"
 tower-http = { version = "0.4.4", features = ["fs", "trace", "limit"] }

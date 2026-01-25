@@ -81,7 +81,7 @@ pub async fn post_upload_media(
     let mut content_type: Option<String> = None;
 
     while let Some(field) = multipart.next_field().await.map_err(|e| {
-        AppError::BadRequest(format!("Invalid multipart data: {}", e))
+        AppError::new(StatusCode::BAD_REQUEST, "invalid_multipart", format!("Invalid multipart data: {}", e))
     })? {
         let field_name = field.name().unwrap_or("").to_string();
         
@@ -90,7 +90,7 @@ pub async fn post_upload_media(
             content_type = field.content_type().map(|s| s.to_string());
             
             let data = field.bytes().await.map_err(|e| {
-                AppError::BadRequest(format!("Failed to read file data: {}", e))
+                AppError::new(StatusCode::BAD_REQUEST, "read_error", format!("Failed to read file data: {}", e))
             })?;
             
             file_data = Some(data.to_vec());
@@ -99,26 +99,26 @@ pub async fn post_upload_media(
 
     // Validate file data
     let file_data = file_data.ok_or_else(|| {
-        AppError::BadRequest("No file provided".to_string())
+        AppError::new(StatusCode::BAD_REQUEST, "no_file", "No file provided")
     })?;
 
     let filename = filename.ok_or_else(|| {
-        AppError::BadRequest("No filename provided".to_string())
+        AppError::new(StatusCode::BAD_REQUEST, "no_filename", "No filename provided")
     })?;
 
     let content_type = content_type.ok_or_else(|| {
-        AppError::BadRequest("No content type provided".to_string())
+        AppError::new(StatusCode::BAD_REQUEST, "no_content_type", "No content type provided")
     })?;
 
     // Determine media type
     let media_type = get_media_type(&content_type).ok_or_else(|| {
-        AppError::BadRequest(format!("Unsupported content type: {}", content_type))
+        AppError::new(StatusCode::BAD_REQUEST, "unsupported_type", format!("Unsupported content type: {}", content_type))
     })?;
 
     // Check file size
     let max_size = get_max_size(media_type);
     if file_data.len() > max_size {
-        return Err(AppError::BadRequest(format!(
+        return Err(AppError::new(StatusCode::BAD_REQUEST, "file_too_large", format!(
             "File too large. Max size for {}: {} bytes",
             media_type, max_size
         )));
@@ -130,7 +130,7 @@ pub async fn post_upload_media(
     // Create media directory if not exists
     let media_dir = PathBuf::from("data/media");
     fs::create_dir_all(&media_dir).map_err(|e| {
-        AppError::Internal(format!("Failed to create media directory: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "dir_create_failed", format!("Failed to create media directory: {}", e))
     })?;
 
     // Save file
@@ -142,16 +142,16 @@ pub async fn post_upload_media(
     let file_path = media_dir.join(format!("{}.{}", media_id, file_extension));
     
     let mut file = fs::File::create(&file_path).map_err(|e| {
-        AppError::Internal(format!("Failed to create file: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "file_create_failed", format!("Failed to create file: {}", e))
     })?;
     
     file.write_all(&file_data).map_err(|e| {
-        AppError::Internal(format!("Failed to write file: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "file_write_failed", format!("Failed to write file: {}", e))
     })?;
 
     // Store in database
     let conn = state.db.get().map_err(|e| {
-        AppError::Internal(format!("Database connection error: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database connection error: {}", e))
     })?;
 
     conn.execute(
@@ -170,7 +170,7 @@ pub async fn post_upload_media(
     ).map_err(|e| {
         // Clean up file if database insert fails
         let _ = fs::remove_file(&file_path);
-        AppError::Internal(format!("Failed to save media record: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_insert_failed", format!("Failed to save media record: {}", e))
     })?;
 
     Ok(Json(UploadResponse {
@@ -187,7 +187,7 @@ pub async fn get_media(
     Path(media_id): Path<String>,
 ) -> Result<Response, AppError> {
     let conn = state.db.get().map_err(|e| {
-        AppError::Internal(format!("Database connection error: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database connection error: {}", e))
     })?;
 
     let row = conn
@@ -204,15 +204,15 @@ pub async fn get_media(
         )
         .optional()
         .map_err(|e| {
-            AppError::Internal(format!("Database query error: {}", e))
+            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database query error: {}", e))
         })?
-        .ok_or_else(|| AppError::NotFound)?;
+        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Media not found"))?;
 
     let (filename, content_type, path) = row;
 
     // Read file
     let file_data = fs::read(&path).map_err(|e| {
-        AppError::Internal(format!("Failed to read file: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "file_read_failed", format!("Failed to read file: {}", e))
     })?;
 
     // Return file with appropriate headers
@@ -238,7 +238,7 @@ pub async fn delete_media(
     Path(media_id): Path<String>,
 ) -> Result<StatusCode, AppError> {
     let conn = state.db.get().map_err(|e| {
-        AppError::Internal(format!("Database connection error: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database connection error: {}", e))
     })?;
 
     // Check if media exists and user has permission
@@ -255,16 +255,16 @@ pub async fn delete_media(
         )
         .optional()
         .map_err(|e| {
-            AppError::Internal(format!("Database query error: {}", e))
+            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database query error: {}", e))
         })?
-        .ok_or_else(|| AppError::NotFound)?;
+        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Media not found"))?;
 
     let (path, created_by) = row;
 
     // Only allow deletion by creator or admin
     if let Some(creator_id) = created_by {
         if creator_id != auth.user_id && auth.role != crate::models::Role::Admin {
-            return Err(AppError::Forbidden);
+            return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "You don't have permission to delete this media"));
         }
     }
 
@@ -279,7 +279,7 @@ pub async fn delete_media(
         params![&media_id],
     )
     .map_err(|e| {
-        AppError::Internal(format!("Failed to delete media record: {}", e))
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_delete_failed", format!("Failed to delete media record: {}", e))
     })?;
 
     Ok(StatusCode::NO_CONTENT)
