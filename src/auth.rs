@@ -539,7 +539,16 @@ pub async fn setup_first_admin(
     }
 
     // Validate email format (basic check)
-    if !body.email.contains('@') {
+    if body.email.is_empty() || !body.email.contains('@') || body.email.starts_with('@') || body.email.ends_with('@') {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_email",
+            "Invalid email format.",
+        ));
+    }
+    
+    let email_parts: Vec<&str> = body.email.split('@').collect();
+    if email_parts.len() != 2 || email_parts[0].is_empty() || email_parts[1].is_empty() || !email_parts[1].contains('.') {
         return Err(AppError::new(
             StatusCode::BAD_REQUEST,
             "invalid_email",
@@ -559,8 +568,30 @@ pub async fn setup_first_admin(
     // Hash password
     let pw_hash = hash_password(&body.password).map_err(internal_err)?;
 
-    // Generate username from email
-    let username = body.email.split('@').next().unwrap_or("admin").to_string();
+    // Generate username from email (safely)
+    let username_candidate = body.email.split('@').next().unwrap_or("admin");
+    if username_candidate.is_empty() {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_email",
+            "Cannot extract username from email.",
+        ));
+    }
+    
+    // Check if username already exists (defensive, should not happen on first setup)
+    let existing_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users WHERE username=?1", params![username_candidate], |r| r.get(0))
+        .map_err(internal_err)?;
+    
+    let username = if existing_count > 0 {
+        // Append random suffix to avoid collision
+        let mut suffix = [0u8; 4];
+        let mut rng = OsRng;
+        rng.fill_bytes(&mut suffix);
+        format!("{}_{}", username_candidate, b64url_encode(&suffix))
+    } else {
+        username_candidate.to_string()
+    };
 
     // Generate unique user_storage_ns
     let mut ns_bytes = [0u8; 16];
