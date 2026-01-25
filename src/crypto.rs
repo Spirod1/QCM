@@ -5,6 +5,8 @@ use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 
 pub mod aead;
+pub mod ct_compare;
+pub mod secure_zero;
 
 pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -87,18 +89,12 @@ pub fn verify_hmac_sha256_b64(key: &[u8], msg: &[u8], provided_b64: &str) -> Res
         .decode(provided_b64.as_bytes())
         .context("invalid base64 hmac")?;
     let expected = hmac_sha256(key, msg);
-    Ok(ct_eq(&expected, &provided))
+    Ok(ct_compare::ct_eq(&expected, &provided))
 }
 
+// Legacy constant-time comparison - use ct_compare module for new code
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff: u8 = 0;
-    for i in 0..a.len() {
-        diff |= a[i] ^ b[i];
-    }
-    diff == 0
+    ct_compare::ct_eq(a, b)
 }
 
 pub fn hkdf32_sha256(ikm: &[u8], salt: &[u8], info: &[u8]) -> Result<[u8; 32]> {

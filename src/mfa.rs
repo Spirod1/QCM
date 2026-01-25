@@ -226,15 +226,21 @@ fn verify_totp(secret_b32: &str, otp: &str, now_ms: i64) -> bool {
     let step = 30u64;
     let t = now_s / step;
 
+    // Check all time windows without early return to prevent timing attacks
+    let mut found = false;
     for d in [-1i64, 0, 1] {
         let c = (t as i64 + d) as u64;
         if let Some(code) = totp_code(secret_b32, c) {
-            if code == provided {
-                return true;
+            // Constant-time comparison of u32 values
+            let provided_bytes = provided.to_le_bytes();
+            let code_bytes = code.to_le_bytes();
+            if crate::crypto::ct_compare::ct_eq(&provided_bytes, &code_bytes) {
+                found = true;
+                // Don't break - continue checking all windows to avoid timing leak
             }
         }
     }
-    false
+    found
 }
 
 fn make_otpauth_uri(username: &str, secret_b32: &str, base_label: &str) -> String {
