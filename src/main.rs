@@ -1,4 +1,5 @@
 mod admin;
+mod admin_alerts;
 mod audit;
 mod auth;
 mod access_links;
@@ -273,6 +274,7 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(exam::router())
         .merge(training::router())
         .merge(exam_schedule::router())
+        .merge(admin_alerts::router())
         .merge(
             admin::router()
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
