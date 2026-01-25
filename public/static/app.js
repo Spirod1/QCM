@@ -25,6 +25,13 @@
   function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
 
   // ---- CDC Step23: runtime capability detection (browser compat gating) ----
+  function detectMobile(){
+    const ua = navigator.userAgent || "";
+    const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+    const isSmallScreen = window.innerWidth < 768;
+    return isMobileUA || isSmallScreen;
+  }
+
   function detectClientCapabilities(){
     const cap = {
       userAgent: (navigator && navigator.userAgent) ? navigator.userAgent : "",
@@ -37,6 +44,8 @@
       hasBroadcastChannel: { ok: (typeof BroadcastChannel === "function"), reason: "BroadcastChannel manquant" },
       hasVisibilityApi: { ok: (typeof document !== "undefined" && ("visibilityState" in document)), reason: "Page Visibility API manquante" },
       hasLocalStorage: { ok: false, reason: "localStorage indisponible" },
+      isMobile: detectMobile(),
+      screenWidth: window.innerWidth || 0,
     };
     try{
       const k = "__qcm_ls_test__";
@@ -122,6 +131,28 @@
       return false;
     }
     return true;
+  }
+
+  function blockMobileIfExamMode(mode){
+    const cap = state.capabilities || detectClientCapabilities();
+    if(mode === "EXAM" && cap.isMobile){
+      const app = document.getElementById("app");
+      if(!app) return true;
+      app.innerHTML = "";
+      app.appendChild(el("div",{class:"card unsupported", role:"alert"},
+        el("h3",{text:"Appareil non supporté"}),
+        el("div",{class:"alert danger", text:"Les examens doivent être passés sur un ordinateur avec un écran d'au moins 768px de large."}),
+        el("div",{class:"muted", text:`Votre appareil : largeur d'écran = ${cap.screenWidth}px`}),
+        cap.userAgent ? el("div",{class:"muted", style:"word-break:break-all;", text:`UA: ${cap.userAgent}`}) : null,
+        el("div",{class:"row"},
+          el("button",{class:"btn", text:"Réessayer", onclick:()=>location.reload()}),
+          el("button",{class:"btn", text:"Retour", onclick:()=>{ try{ history.back(); }catch(_){ location.href="/"; } }})
+        ),
+      ));
+      announceAssertive("Appareil non supporté. Les examens doivent être passés sur un ordinateur.");
+      return true;
+    }
+    return false;
   }
 
 
@@ -1030,6 +1061,9 @@ function getQuestion(idx){
 
     // CDC Step23: EXAM strict browser gating
     if(!ensureExamStrictCapabilitiesOrBlock(app)) return;
+    
+    // CDC: Mobile device blocking for EXAM mode
+    if(blockMobileIfExamMode("EXAM")) return;
 
     const me = state.me;
     if(!me || me.role !== "student"){
@@ -1172,6 +1206,9 @@ const card = el("div",{class:"card"});
   async function startExamReady(exam_version_id, attempt_id, preopenResp, container){
     // CDC Step23: EXAM strict browser gating (start/resume/refresh)
     if(!ensureExamStrictCapabilitiesOrBlock(container)) return;
+    
+    // CDC: Mobile device blocking for EXAM mode
+    if(blockMobileIfExamMode("EXAM")) return;
 
     try{
       // load pack from cache
@@ -4554,6 +4591,80 @@ async function renderAdmin(){
     card.appendChild(el("div",{class:"row"}, btnResults, btnLoadSessions, cohortId, runSel, btnAnalytics, btnRegrade));
     card.appendChild(analyticsOut);
     app.appendChild(card);
+
+    // ---- New Admin UI Tabs ----
+    const adminTabsCard = el("div",{class:"card"});
+    adminTabsCard.appendChild(el("h3",{text:"Administration avancée"}));
+    
+    // Tab buttons
+    const tabsContainer = el("div",{class:"admin-tabs"});
+    const tabs = [
+      { id: 'import', label: '📥 Import/Export', icon: '📥' },
+      { id: 'cohorts', label: '👥 Cohortes', icon: '👥' },
+      { id: 'runs', label: '📅 Sessions', icon: '📅' }
+    ];
+    
+    let activeTab = 'import';
+    
+    function switchTab(tabId) {
+      activeTab = tabId;
+      // Update tab buttons
+      tabs.forEach(t => {
+        const btn = document.getElementById('admin-tab-' + t.id);
+        if (btn) {
+          btn.classList.toggle('active', t.id === tabId);
+        }
+      });
+      // Update panels
+      tabs.forEach(t => {
+        const panel = document.getElementById('admin-panel-' + t.id);
+        if (panel) {
+          panel.classList.toggle('hidden', t.id !== tabId);
+        }
+      });
+    }
+    
+    tabs.forEach(t => {
+      const tabBtn = el("button",{
+        id: 'admin-tab-' + t.id,
+        class: 'admin-tab' + (t.id === activeTab ? ' active' : ''),
+        text: t.label,
+        onclick: () => switchTab(t.id)
+      });
+      tabsContainer.appendChild(tabBtn);
+    });
+    
+    adminTabsCard.appendChild(tabsContainer);
+    
+    // Import/Export Panel
+    const importPanel = el("div",{id:"admin-panel-import", class:"admin-panel"});
+    importPanel.innerHTML = '<div id="import-container"></div>';
+    adminTabsCard.appendChild(importPanel);
+    
+    // Cohorts Panel
+    const cohortsPanel = el("div",{id:"admin-panel-cohorts", class:"admin-panel hidden"});
+    cohortsPanel.innerHTML = '<div id="cohorts-list"></div>';
+    adminTabsCard.appendChild(cohortsPanel);
+    
+    // Runs Panel
+    const runsPanel = el("div",{id:"admin-panel-runs", class:"admin-panel hidden"});
+    runsPanel.innerHTML = '<div id="runs-list"></div>';
+    adminTabsCard.appendChild(runsPanel);
+    
+    app.appendChild(adminTabsCard);
+    
+    // Initialize the new admin UI modules
+    setTimeout(() => {
+      if (typeof QcmImport !== 'undefined' && QcmImport.init) {
+        QcmImport.init();
+      }
+      if (typeof CohortsManager !== 'undefined' && CohortsManager.init) {
+        CohortsManager.init();
+      }
+      if (typeof RunsManager !== 'undefined' && RunsManager.init) {
+        RunsManager.init();
+      }
+    }, 100);
   }
 
 

@@ -4,6 +4,8 @@ use ed25519_dalek::{Signature, Signer, Verifier};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 
+pub mod aead;
+
 pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(data);
