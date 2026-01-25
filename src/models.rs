@@ -339,6 +339,7 @@ pub struct EventResponse {
     pub request_id: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[derive(Debug, Deserialize)]
 pub struct SealRequest {
     pub attempt_id: String,

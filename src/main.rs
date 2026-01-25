@@ -12,6 +12,7 @@ mod exam_state;
 mod exam_schedule;
 mod autosave_queue;
 mod grader;
+mod media;
 mod middleware;
 mod metrics;
 mod overload;
@@ -281,6 +282,14 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(admin_alerts::router())
         .merge(srs::router())
         .merge(sso::router())
+        .merge(
+            media::router()
+                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_grader))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::csrf_check,
+                )),
+        )
         .merge(
             admin::router()
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))

@@ -407,7 +407,7 @@ fn default_liveness_budget_window_ms() -> u64 { 60_000 }
 
 
 // Limits / budgets defaults (Step31)
-fn default_limits_max_request_body_bytes() -> usize { 1_048_576 } // 1 MiB
+fn default_limits_max_request_body_bytes() -> usize { 104_857_600 } // 100 MiB (to support video uploads)
 fn default_limits_max_manifest_bytes() -> usize { 250_000 }
 fn default_limits_max_autosave_items() -> usize { 200 }
 
