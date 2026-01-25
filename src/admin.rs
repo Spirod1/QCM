@@ -31,7 +31,9 @@ pub fn router() -> axum::Router<crate::state::AppState> {
         .route("/admin/exam/:exam_version_id/draft", get(get_exam_draft).post(post_exam_draft))
         .route("/admin/exam/:exam_version_id/draft/validate", post(post_validate_exam_draft))
         .route("/admin/exam/:exam_version_id/export_draft.json", get(get_export_exam_draft))
+        .route("/admin/qcm/:exam_version_id/export", get(export_qcm))
         .route("/admin/exam/import_draft", post(post_import_draft))
+        .route("/admin/qcm/import", post(post_import_qcm))
         .route("/admin/cohorts", post(post_create_cohort).get(get_cohorts))
         .route("/admin/cohorts/:cohort_id/members", get(get_cohort_members))
         .route("/admin/cohorts/:cohort_id/import_csv", post(post_import_csv))
@@ -919,6 +921,345 @@ pub async fn post_validate_exam_draft(
     Ok(Json(DraftValidateResponse { ok: errors.is_empty(), errors }))
 }
 
+// CSV Export/Import Support
+
+#[derive(Debug, Deserialize)]
+pub struct ExportParams {
+    pub format: Option<String>, // "csv" or "json", default: "json"
+}
+
+/// Convert AdminDraftV1 to CSV format
+fn export_to_csv(draft: &AdminDraftV1) -> Result<String, AppError> {
+    let mut wtr = csv::Writer::from_writer(vec![]);
+    
+    // Write header
+    wtr.write_record(&[
+        "question_id",
+        "qtype",
+        "stem",
+        "choice_a",
+        "choice_b",
+        "choice_c",
+        "choice_d",
+        "choice_e",
+        "correct_answer",
+        "explanation",
+        "tags",
+        "weight_milli",
+    ])
+    .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_write_error", &format!("CSV write error: {}", e)))?;
+    
+    // Write each question
+    for (idx, item) in draft.items.iter().enumerate() {
+        let question_id = format!("q{}", idx + 1);
+        
+        // Pad choices to 5 elements
+        let mut choices = vec!["".to_string(); 5];
+        for (i, choice) in item.choices.iter().enumerate().take(5) {
+            choices[i] = choice.text.clone();
+        }
+        
+        // Format correct answer
+        let correct_answer = match &item.correct {
+            AdminDraftCorrectV1::SCQ { choice_id } => {
+                // Find the choice index and convert to letter
+                if let Some(idx) = item.choices.iter().position(|c| c.id == *choice_id) {
+                    match idx {
+                        0 => "A",
+                        1 => "B",
+                        2 => "C",
+                        3 => "D",
+                        4 => "E",
+                        _ => "A",
+                    }.to_string()
+                } else {
+                    "A".to_string()
+                }
+            }
+            AdminDraftCorrectV1::MCQ { choice_ids } => {
+                let mut letters = Vec::new();
+                for choice_id in choice_ids {
+                    if let Some(idx) = item.choices.iter().position(|c| c.id == *choice_id) {
+                        let letter = match idx {
+                            0 => "A",
+                            1 => "B",
+                            2 => "C",
+                            3 => "D",
+                            4 => "E",
+                            _ => continue,
+                        };
+                        letters.push(letter);
+                    }
+                }
+                letters.join(",")
+            }
+            AdminDraftCorrectV1::TF { value } => {
+                if *value { "TRUE" } else { "FALSE" }.to_string()
+            }
+        };
+        
+        let explanation = item.explanation.as_deref().unwrap_or("");
+        let tags = item.tags.join(";");
+        let weight_milli = item.weight_milli.unwrap_or(1000).to_string();
+        
+        wtr.write_record(&[
+            &question_id,
+            &item.qtype,
+            &item.stem,
+            &choices[0],
+            &choices[1],
+            &choices[2],
+            &choices[3],
+            &choices[4],
+            &correct_answer,
+            explanation,
+            &tags,
+            &weight_milli,
+        ])
+        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_write_error", &format!("CSV write error: {}", e)))?;
+    }
+    
+    let csv_bytes = wtr.into_inner()
+        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_write_error", &format!("CSV write error: {}", e)))?;
+    String::from_utf8(csv_bytes)
+        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_encode_error", &format!("CSV encoding error: {}", e)))
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportError {
+    pub line: usize,
+    pub field: String,
+    pub message: String,
+}
+
+/// Parse CSV to AdminDraftV1
+fn parse_csv_to_draft(data: &str, title: String, duration_ms: i64) -> Result<AdminDraftV1, Vec<ImportError>> {
+    let mut rdr = csv::Reader::from_reader(data.as_bytes());
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    
+    for (i, result) in rdr.records().enumerate() {
+        let line = i + 2; // +1 for header, +1 for 1-indexed
+        
+        match result {
+            Ok(record) => {
+                match parse_question_record(&record, line) {
+                    Ok(item) => items.push(item),
+                    Err(e) => errors.push(e),
+                }
+            }
+            Err(e) => {
+                errors.push(ImportError {
+                    line,
+                    field: "row".to_string(),
+                    message: format!("CSV parse error: {}", e),
+                });
+            }
+        }
+    }
+    
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    
+    Ok(AdminDraftV1 {
+        title,
+        duration_ms,
+        settings: DraftSettingsV1 {
+            question_order_random: false,
+            score_visible_to_student: false,
+        },
+        items,
+    })
+}
+
+fn parse_question_record(record: &csv::StringRecord, line: usize) -> Result<AdminDraftItemV1, ImportError> {
+    let get_field = |idx: usize, field_name: &str| -> Result<String, ImportError> {
+        record.get(idx)
+            .map(|s| s.to_string())
+            .ok_or_else(|| ImportError {
+                line,
+                field: field_name.to_string(),
+                message: format!("Missing field: {}", field_name),
+            })
+    };
+    
+    // Parse fields
+    let _question_id = get_field(0, "question_id")?;
+    let qtype = get_field(1, "qtype")?;
+    let stem = get_field(2, "stem")?;
+    
+    // Validate qtype
+    if !["SCQ", "MCQ", "TF"].contains(&qtype.as_str()) {
+        return Err(ImportError {
+            line,
+            field: "qtype".to_string(),
+            message: format!("Invalid qtype: {}. Must be SCQ, MCQ, or TF.", qtype),
+        });
+    }
+    
+    // Parse choices (indices 3-7: choice_a to choice_e)
+    let mut choices = Vec::new();
+    let choice_letters = ["a", "b", "c", "d", "e"];
+    for (idx, letter) in choice_letters.iter().enumerate() {
+        if let Some(text) = record.get(3 + idx) {
+            let text = text.trim().to_string();
+            if !text.is_empty() {
+                choices.push(AdminDraftChoiceV1 {
+                    id: letter.to_string(),
+                    text,
+                });
+            }
+        }
+    }
+    
+    // Parse correct answer
+    let correct_answer_str = get_field(8, "correct_answer")?;
+    let correct = parse_correct_answer(&correct_answer_str, &qtype, &choices, line)?;
+    
+    // Parse explanation
+    let explanation = record.get(9).and_then(|s| {
+        let s = s.trim();
+        if s.is_empty() { None } else { Some(s.to_string()) }
+    });
+    
+    // Parse tags
+    let tags: Vec<String> = record.get(10)
+        .map(|s| s.split(';')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect())
+        .unwrap_or_default();
+    
+    // Parse weight_milli
+    let weight_milli = record.get(11)
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .or(Some(1000));
+    
+    Ok(AdminDraftItemV1 {
+        qtype,
+        stem,
+        choices,
+        correct,
+        explanation,
+        tags,
+        weight_milli,
+    })
+}
+
+fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoiceV1], line: usize) -> Result<AdminDraftCorrectV1, ImportError> {
+    let answer_str = answer_str.trim().to_uppercase();
+    
+    match qtype {
+        "SCQ" => {
+            // Single letter like "A", "B", etc.
+            if answer_str.len() != 1 {
+                return Err(ImportError {
+                    line,
+                    field: "correct_answer".to_string(),
+                    message: format!("SCQ answer must be a single letter (A-E), got: {}", answer_str),
+                });
+            }
+            
+            let choice_idx = match answer_str.chars().next().unwrap() {
+                'A' => 0,
+                'B' => 1,
+                'C' => 2,
+                'D' => 3,
+                'E' => 4,
+                _ => return Err(ImportError {
+                    line,
+                    field: "correct_answer".to_string(),
+                    message: format!("Invalid SCQ answer: {}. Must be A-E.", answer_str),
+                }),
+            };
+            
+            if choice_idx >= choices.len() {
+                return Err(ImportError {
+                    line,
+                    field: "correct_answer".to_string(),
+                    message: format!("SCQ answer {} references non-existent choice.", answer_str),
+                });
+            }
+            
+            Ok(AdminDraftCorrectV1::SCQ {
+                choice_id: choices[choice_idx].id.clone(),
+            })
+        }
+        "MCQ" => {
+            // Multiple letters like "A,C,E"
+            let letters: Vec<&str> = answer_str.split(',').map(|s| s.trim()).collect();
+            let mut choice_ids = Vec::new();
+            
+            for letter in letters {
+                if letter.is_empty() {
+                    continue;
+                }
+                
+                if letter.len() != 1 {
+                    return Err(ImportError {
+                        line,
+                        field: "correct_answer".to_string(),
+                        message: format!("MCQ answer contains invalid letter: {}", letter),
+                    });
+                }
+                
+                let choice_idx = match letter.chars().next().unwrap() {
+                    'A' => 0,
+                    'B' => 1,
+                    'C' => 2,
+                    'D' => 3,
+                    'E' => 4,
+                    _ => return Err(ImportError {
+                        line,
+                        field: "correct_answer".to_string(),
+                        message: format!("Invalid MCQ answer letter: {}. Must be A-E.", letter),
+                    }),
+                };
+                
+                if choice_idx >= choices.len() {
+                    return Err(ImportError {
+                        line,
+                        field: "correct_answer".to_string(),
+                        message: format!("MCQ answer {} references non-existent choice.", letter),
+                    });
+                }
+                
+                choice_ids.push(choices[choice_idx].id.clone());
+            }
+            
+            if choice_ids.is_empty() {
+                return Err(ImportError {
+                    line,
+                    field: "correct_answer".to_string(),
+                    message: "MCQ answer cannot be empty.".to_string(),
+                });
+            }
+            
+            Ok(AdminDraftCorrectV1::MCQ { choice_ids })
+        }
+        "TF" => {
+            // "TRUE" or "FALSE"
+            let value = match answer_str.as_str() {
+                "TRUE" | "T" | "1" => true,
+                "FALSE" | "F" | "0" => false,
+                _ => return Err(ImportError {
+                    line,
+                    field: "correct_answer".to_string(),
+                    message: format!("TF answer must be TRUE or FALSE, got: {}", answer_str),
+                }),
+            };
+            
+            Ok(AdminDraftCorrectV1::TF { value })
+        }
+        _ => Err(ImportError {
+            line,
+            field: "qtype".to_string(),
+            message: format!("Unknown question type: {}", qtype),
+        }),
+    }
+}
+
 pub async fn get_export_exam_draft(
     State(state): State<crate::state::AppState>,
     Path(exam_version_id): Path<String>,
@@ -938,6 +1279,44 @@ pub async fn get_export_exam_draft(
     let cd = format!("attachment; filename=\"{}_draft.json\"", exam_id);
     resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_str(&cd).unwrap_or(header::HeaderValue::from_static("attachment")));
     Ok(resp)
+}
+
+// New export endpoint with format parameter
+pub async fn export_qcm(
+    State(state): State<crate::state::AppState>,
+    Path(exam_version_id): Path<String>,
+    Extension(_ctx): Extension<AuthContext>,
+    axum::extract::Query(params): axum::extract::Query<ExportParams>,
+) -> Result<Response, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let exam_id = resolve_exam_id(&conn, &exam_version_id)?;
+    let draft = load_exam_draft(&conn, &exam_id)?;
+    let admin_draft = to_admin_draft(&draft);
+    
+    let format = params.format.as_deref().unwrap_or("json");
+    
+    match format {
+        "csv" => {
+            let csv_content = export_to_csv(&admin_draft)?;
+            let mut resp = Response::new(boxed(Body::from(csv_content)));
+            resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("text/csv; charset=utf-8"));
+            let cd = format!("attachment; filename=\"{}_draft.csv\"", exam_id);
+            resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_str(&cd).unwrap_or(header::HeaderValue::from_static("attachment")));
+            Ok(resp)
+        }
+        "json" | _ => {
+            let payload = AdminDraftExportV1 {
+                format: "qcm-exam-draft-v1".to_string(),
+                draft: admin_draft,
+            };
+            let body = serde_json::to_string_pretty(&payload).map_err(internal_err)?;
+            let mut resp = Response::new(boxed(Body::from(body)));
+            resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json; charset=utf-8"));
+            let cd = format!("attachment; filename=\"{}_draft.json\"", exam_id);
+            resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_str(&cd).unwrap_or(header::HeaderValue::from_static("attachment")));
+            Ok(resp)
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -997,6 +1376,124 @@ pub async fn post_import_draft(
     .map_err(internal_err)?;
     audit(&conn, Some(&ctx), "exam.draft_imported", Some("exam"), Some(&exam_id), &json!({}).to_string())?;
     Ok(Json(ImportDraftResponse { exam_version_id: exam_id.clone(), exam_id }))
+}
+
+// New import endpoint supporting CSV and JSON
+#[derive(Debug, Deserialize)]
+pub struct ImportQcmRequest {
+    pub title: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub duration_ms: i64,
+    #[serde(default)]
+    pub mode: Option<String>,
+    pub format: String,  // "csv" or "json"
+    pub data: String,    // Content CSV or JSON
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportQcmResponse {
+    pub success: bool,
+    pub exam_version_id: Option<String>,
+    pub questions_imported: usize,
+    #[serde(default)]
+    pub errors: Vec<ImportError>,
+}
+
+pub async fn post_import_qcm(
+    State(state): State<crate::state::AppState>,
+    Extension(ctx): Extension<AuthContext>,
+    Json(body): Json<ImportQcmRequest>,
+) -> Result<Json<ImportQcmResponse>, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    
+    // Parse based on format
+    let draft_obj = match body.format.as_str() {
+        "csv" => {
+            match parse_csv_to_draft(&body.data, body.title.clone(), body.duration_ms) {
+                Ok(draft) => draft,
+                Err(errors) => {
+                    return Ok(Json(ImportQcmResponse {
+                        success: false,
+                        exam_version_id: None,
+                        questions_imported: 0,
+                        errors,
+                    }));
+                }
+            }
+        }
+        "json" => {
+            let txt = body.data.trim();
+            if txt.is_empty() || txt.len() > 5_000_000 {
+                return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON vide ou trop gros."));
+            }
+            
+            // Accept either wrapper {format,draft} or the bare draft object.
+            let parsed: Value = serde_json::from_str(txt)
+                .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON invalide."))?;
+            
+            if parsed.get("format").and_then(|v| v.as_str()) == Some("qcm-exam-draft-v1") && parsed.get("draft").is_some() {
+                serde_json::from_value(parsed.get("draft").cloned().unwrap())
+                    .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide."))?
+            } else {
+                serde_json::from_value(parsed)
+                    .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide."))?
+            }
+        }
+        _ => {
+            return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_format", "Format doit être 'csv' ou 'json'."));
+        }
+    };
+    
+    // Validate
+    let validation_errors = validate_admin_draft(&draft_obj);
+    if !validation_errors.is_empty() {
+        let import_errors: Vec<ImportError> = validation_errors
+            .into_iter()
+            .map(|ve| ImportError {
+                line: 0,
+                field: ve.path,
+                message: ve.message,
+            })
+            .collect();
+        return Ok(Json(ImportQcmResponse {
+            success: false,
+            exam_version_id: None,
+            questions_imported: 0,
+            errors: import_errors,
+        }));
+    }
+    
+    let internal = admin_to_internal(&draft_obj)?;
+    validate_draft(&internal)?;
+    
+    let questions_count = internal.questions.len();
+    let exam_id = format!("exam_{}", Uuid::new_v4());
+    let now = now_ms();
+    let draft_json = serde_json::to_string(&internal).map_err(internal_err)?;
+    
+    conn.execute(
+        "INSERT INTO exams(exam_id, title, duration_ms, question_order_random, draft_json, created_at_ms, updated_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![
+            exam_id,
+            internal.title,
+            internal.duration_ms,
+            if internal.question_order_random { 1 } else { 0 },
+            draft_json,
+            now,
+            now
+        ],
+    )
+    .map_err(internal_err)?;
+    
+    audit(&conn, Some(&ctx), "exam.qcm_imported", Some("exam"), Some(&exam_id), &json!({"format": body.format, "questions": questions_count}).to_string())?;
+    
+    Ok(Json(ImportQcmResponse {
+        success: true,
+        exam_version_id: Some(exam_id),
+        questions_imported: questions_count,
+        errors: Vec::new(),
+    }))
 }
 
 // --- helpers ---
