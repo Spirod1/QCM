@@ -21,26 +21,58 @@ fn main() {
         .file("native/src/ct_eq.c")
         .file("native/src/expk.c")
         .file("native/src/cpuid_detect.c")
+        .file("native/src/simd_fallback.c")
         .opt_level(3)
         .warnings(true);
 
     // Best-effort C11.
     b.flag_if_supported("-std=c11");
     b.flag_if_supported("/std:c11");
+    
+    // Enable AVX2 intrinsics for simd_fallback.c
+    b.flag_if_supported("-mavx2");
+    b.flag_if_supported("/arch:AVX2");
 
     if native_asm {
-        // Assemble the NASM files
         let out_dir = env::var("OUT_DIR").unwrap();
         
-        // Check if NASM is available
-        if Command::new("nasm").arg("-v").output().is_ok() {
+        // Handle Windows MASM separately from Unix NASM
+        if target.contains("windows") && is_x86_64 {
+            // Try to use MASM (ML64) on Windows
+            if Command::new("ml64").arg("/?").output().is_ok() {
+                b.define("QCM_NATIVE_ASM", None);
+                println!("cargo:rustc-cfg=qcm_native_asm_enabled");
+                
+                // Assemble simd_memcmp.asm with ML64
+                let status = Command::new("ml64")
+                    .args([
+                        "/c",
+                        "/Fo",
+                        &format!("{}/simd_memcmp.obj", out_dir),
+                        "native/src/simd_memcmp.asm",
+                    ])
+                    .status()
+                    .expect("Failed to run ML64");
+                
+                if !status.success() {
+                    eprintln!("Warning: ML64 failed to assemble simd_memcmp.asm, using fallback");
+                } else {
+                    b.object(format!("{}/simd_memcmp.obj", out_dir));
+                }
+            } else {
+                eprintln!("Warning: ML64 (MASM) not found on Windows, using C fallback");
+            }
+        }
+        
+        // Assemble existing NASM files on Unix-like systems
+        if !target.contains("windows") && Command::new("nasm").arg("-v").output().is_ok() {
             // Only define QCM_NATIVE_ASM if NASM is available
             b.define("QCM_NATIVE_ASM", None);
             println!("cargo:rustc-cfg=qcm_native_asm_enabled");
             
             // Assemble simd_ct_eq_32.asm
             let status = Command::new("nasm")
-                .args(&[
+                .args([
                     "-f", "elf64",
                     "-o", &format!("{}/simd_ct_eq_32.o", out_dir),
                     "native/src/simd_ct_eq_32.asm",
@@ -54,7 +86,7 @@ fn main() {
             
             // Assemble simd_base64.asm
             let status = Command::new("nasm")
-                .args(&[
+                .args([
                     "-f", "elf64",
                     "-o", &format!("{}/simd_base64.o", out_dir),
                     "native/src/simd_base64.asm",
@@ -70,7 +102,7 @@ fn main() {
             println!("cargo:rustc-link-search=native={}", out_dir);
             b.object(format!("{}/simd_ct_eq_32.o", out_dir));
             b.object(format!("{}/simd_base64.o", out_dir));
-        } else {
+        } else if !target.contains("windows") {
             eprintln!("Warning: NASM not found, disabling assembly optimizations");
         }
     }
@@ -88,4 +120,6 @@ fn main() {
     println!("cargo:rerun-if-changed=native/src/cpuid_detect.c");
     println!("cargo:rerun-if-changed=native/src/simd_ct_eq_32.asm");
     println!("cargo:rerun-if-changed=native/src/simd_base64.asm");
+    println!("cargo:rerun-if-changed=native/src/simd_fallback.c");
+    println!("cargo:rerun-if-changed=native/src/simd_memcmp.asm");
 }

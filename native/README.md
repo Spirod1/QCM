@@ -100,10 +100,14 @@ native/
 │   ├── ct_eq.c               # Constant-time compare (C + dispatch)
 │   ├── expk.c                # EXPK pack parser
 │   ├── cpuid_detect.c        # CPU feature detection
-│   ├── simd_ct_eq_32.asm     # AVX2/AVX-512 constant-time compare
-│   └── simd_base64.asm       # AVX2 Base64 decode (skeleton)
+│   ├── simd_ct_eq_32.asm     # AVX2/AVX-512 constant-time compare (NASM)
+│   ├── simd_base64.asm       # AVX2 Base64 decode (NASM, skeleton)
+│   ├── simd_memcmp.asm       # AVX2 memory ops (MASM for Windows)
+│   └── simd_fallback.c       # Portable C fallback for SIMD ops
 ├── tests/
 │   └── test_simd.c           # Test suite
+├── build_asm.bat             # Windows build script (MASM)
+├── build_asm.sh              # Unix build script (NASM/GCC)
 ├── Makefile                  # Standalone build
 └── README.md                 # This file
 ```
@@ -114,17 +118,19 @@ native/
 |----------|--------|-------|
 | Linux x86_64 | ✓ Full | AVX2, AVX-512, C fallback |
 | macOS x86_64 | ✓ Full | AVX2, C fallback (AVX-512 rare) |
-| Windows x64 | ⚠ Partial | C fallback (MASM support TODO) |
+| Windows x64 | ✓ Full | MASM assembly, AVX2 C fallback |
 | ARM64 | ✓ C only | No SIMD (NEON support TODO) |
 
-### Windows Support (Future Work)
+### Windows Support
 
-For Windows x64 with MASM/ML64:
-- Create `simd_ct_eq_32_win.asm` with MASM syntax
-- Update `build.rs` to detect Windows and use ML64
-- Assembly syntax differences:
-  - NASM: `section .text`, `global func`
-  - MASM: `.CODE`, `PUBLIC func`, `func PROC`
+Windows x64 now has full SIMD support using MASM/ML64:
+- `simd_memcmp.asm` - MASM implementation of AVX2 memory operations
+- Automatic fallback to C implementation when ML64 is not available
+- Build system automatically detects and uses ML64 when available
+- Assembly syntax:
+  - MASM: `.CODE`, `PROC/ENDP`, Windows x64 calling convention (RCX, RDX, R8, R9)
+
+See `docs/SIMD_OPTIMIZATION.md` for detailed Windows build instructions.
 
 ## Performance Notes
 

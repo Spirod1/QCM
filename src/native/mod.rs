@@ -4,6 +4,7 @@
 //! strict decode and constant-time compare, with portable fallback.
 
 pub mod fallback;
+pub mod simd;
 
 use thiserror::Error;
 use core::sync::atomic::{AtomicU64, Ordering};
