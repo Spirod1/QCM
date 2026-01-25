@@ -254,6 +254,9 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
     let static_service = ServeDir::new(&state.cfg.server.public_dir);
 
     let app = Router::new()
+        // setup endpoints (no auth required)
+        .route("/setup/status", get(auth::check_setup_status))
+        .route("/setup/admin", post(auth::setup_first_admin))
         // auth
         .route("/login", post(auth::post_login_student))
         .route("/admin/login", post(auth::post_login_admin))

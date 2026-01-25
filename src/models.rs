@@ -32,7 +32,7 @@ pub struct AuthContext {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct LoginRequest {
-    pub username: String,
+    pub identifier: String,
     pub password: String,
 }
 
@@ -78,6 +78,18 @@ pub struct LoginResponse {
 #[derive(Debug, Clone, Serialize)]
 pub struct OkResponse {
     pub ok: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SetupStatus {
+    pub needs_setup: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SetupAdminRequest {
+    pub email: String,
+    pub password: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
