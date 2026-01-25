@@ -4554,6 +4554,80 @@ async function renderAdmin(){
     card.appendChild(el("div",{class:"row"}, btnResults, btnLoadSessions, cohortId, runSel, btnAnalytics, btnRegrade));
     card.appendChild(analyticsOut);
     app.appendChild(card);
+
+    // ---- New Admin UI Tabs ----
+    const adminTabsCard = el("div",{class:"card"});
+    adminTabsCard.appendChild(el("h3",{text:"Administration avancée"}));
+    
+    // Tab buttons
+    const tabsContainer = el("div",{class:"admin-tabs"});
+    const tabs = [
+      { id: 'import', label: '📥 Import/Export', icon: '📥' },
+      { id: 'cohorts', label: '👥 Cohortes', icon: '👥' },
+      { id: 'runs', label: '📅 Sessions', icon: '📅' }
+    ];
+    
+    let activeTab = 'import';
+    
+    function switchTab(tabId) {
+      activeTab = tabId;
+      // Update tab buttons
+      tabs.forEach(t => {
+        const btn = document.getElementById('admin-tab-' + t.id);
+        if (btn) {
+          btn.classList.toggle('active', t.id === tabId);
+        }
+      });
+      // Update panels
+      tabs.forEach(t => {
+        const panel = document.getElementById('admin-panel-' + t.id);
+        if (panel) {
+          panel.classList.toggle('hidden', t.id !== tabId);
+        }
+      });
+    }
+    
+    tabs.forEach(t => {
+      const tabBtn = el("button",{
+        id: 'admin-tab-' + t.id,
+        class: 'admin-tab' + (t.id === activeTab ? ' active' : ''),
+        text: t.label,
+        onclick: () => switchTab(t.id)
+      });
+      tabsContainer.appendChild(tabBtn);
+    });
+    
+    adminTabsCard.appendChild(tabsContainer);
+    
+    // Import/Export Panel
+    const importPanel = el("div",{id:"admin-panel-import", class:"admin-panel"});
+    importPanel.innerHTML = '<div id="import-container"></div>';
+    adminTabsCard.appendChild(importPanel);
+    
+    // Cohorts Panel
+    const cohortsPanel = el("div",{id:"admin-panel-cohorts", class:"admin-panel hidden"});
+    cohortsPanel.innerHTML = '<div id="cohorts-list"></div>';
+    adminTabsCard.appendChild(cohortsPanel);
+    
+    // Runs Panel
+    const runsPanel = el("div",{id:"admin-panel-runs", class:"admin-panel hidden"});
+    runsPanel.innerHTML = '<div id="runs-list"></div>';
+    adminTabsCard.appendChild(runsPanel);
+    
+    app.appendChild(adminTabsCard);
+    
+    // Initialize the new admin UI modules
+    setTimeout(() => {
+      if (typeof QcmImport !== 'undefined' && QcmImport.init) {
+        QcmImport.init();
+      }
+      if (typeof CohortsManager !== 'undefined' && CohortsManager.init) {
+        CohortsManager.init();
+      }
+      if (typeof RunsManager !== 'undefined' && RunsManager.init) {
+        RunsManager.init();
+      }
+    }, 100);
   }
 
 
