@@ -567,6 +567,11 @@ pub async fn get_analytics(
                 .and_then(|v| v.as_array())
                 .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
                 .unwrap_or_else(Vec::new),
+            "ORD" => correct
+                .get("ord_ordered_ids")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_else(Vec::new),
             _ => Vec::new(),
         }
     };
@@ -592,6 +597,103 @@ pub async fn get_analytics(
                 let correct_set: std::collections::HashSet<String> = correct_ids.iter().cloned().collect();
                 let chosen_set: std::collections::HashSet<String> = chosen_ids.into_iter().collect();
                 !chosen_set.is_empty() && chosen_set == correct_set
+            }
+            "ORD" => {
+                if correct_ids.is_empty() {
+                    return false;
+                }
+                let student_ids: Vec<String> = student_ans
+                    .get("ordered_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .unwrap_or_else(Vec::new);
+                correct_ids == student_ids
+            }
+            "SHORT" => {
+                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                let accepted_answers: Vec<String> = correct_obj
+                    .get("short_accepted_answers")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .unwrap_or_else(Vec::new);
+                let case_sensitive = correct_obj.get("short_case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+                let trim_whitespace = correct_obj.get("short_trim_whitespace").and_then(|v| v.as_bool()).unwrap_or(true);
+                
+                let student_text = student_ans.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                let normalized = if trim_whitespace { student_text.trim() } else { student_text };
+                
+                accepted_answers.iter().any(|accepted| {
+                    if case_sensitive {
+                        accepted == normalized
+                    } else {
+                        accepted.to_lowercase() == normalized.to_lowercase()
+                    }
+                })
+            }
+            "MATCH" => {
+                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                let correct_pairs = correct_obj.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+                let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+                
+                if correct_pairs.is_empty() || correct_pairs.len() != student_pairs.len() {
+                    return false;
+                }
+                
+                correct_pairs.iter().all(|cp| {
+                    let left_id = cp.get("left_id").and_then(|v| v.as_str()).unwrap_or("");
+                    let right_id = cp.get("right_id").and_then(|v| v.as_str()).unwrap_or("");
+                    student_pairs.iter().any(|sp| {
+                        sp.get("left_id").and_then(|v| v.as_str()).unwrap_or("") == left_id &&
+                        sp.get("right_id").and_then(|v| v.as_str()).unwrap_or("") == right_id
+                    })
+                })
+            }
+            "FILL" => {
+                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                let correct_blanks = correct_obj.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+                let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+                
+                if correct_blanks.is_empty() || correct_blanks.len() != student_blanks.len() {
+                    return false;
+                }
+                
+                correct_blanks.iter().enumerate().all(|(idx, correct_blank)| {
+                    let accepted_answers: Vec<String> = correct_blank
+                        .get("accepted_answers")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                        .unwrap_or_else(Vec::new);
+                    let case_sensitive = correct_blank.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+                    
+                    if let Some(student_blank) = student_blanks.get(idx) {
+                        let student_text = student_blank.get("value").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        accepted_answers.iter().any(|accepted| {
+                            if case_sensitive {
+                                accepted == student_text
+                            } else {
+                                accepted.to_lowercase() == student_text.to_lowercase()
+                            }
+                        })
+                    } else {
+                        false
+                    }
+                })
+            }
+            "NUMERIC" => {
+                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                let correct_value = correct_obj.get("numeric_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let tolerance = correct_obj.get("numeric_tolerance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let tolerance_type = correct_obj.get("numeric_tolerance_type").and_then(|v| v.as_str()).unwrap_or("Absolute");
+                
+                let student_value = student_ans.get("value").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+                if student_value.is_nan() {
+                    return false;
+                }
+                
+                match tolerance_type {
+                    "Percentage" => (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0),
+                    _ => (student_value - correct_value).abs() <= tolerance,
+                }
             }
             _ => false,
         }

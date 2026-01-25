@@ -870,6 +870,109 @@ fn check_answer_correctness(
                 _ => false,
             }
         }
+        "ORD" => {
+            let correct_ids = answer_key.get("ord_ordered_ids").and_then(|v| v.as_array());
+            let student_ids = student_answer.get("ordered_ids").and_then(|v| v.as_array());
+            
+            match (correct_ids, student_ids) {
+                (Some(correct), Some(student)) => {
+                    let correct_vec: Vec<String> = correct.iter().filter_map(|v| v.as_str()).map(|s| s.to_string()).collect();
+                    let student_vec: Vec<String> = student.iter().filter_map(|v| v.as_str()).map(|s| s.to_string()).collect();
+                    correct_vec == student_vec
+                },
+                _ => false,
+            }
+        }
+        "SHORT" => {
+            let accepted_answers: Vec<String> = answer_key
+                .get("short_accepted_answers")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str()).map(|s| s.to_string()).collect())
+                .unwrap_or_else(Vec::new);
+            let case_sensitive = answer_key.get("short_case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+            let trim_whitespace = answer_key.get("short_trim_whitespace").and_then(|v| v.as_bool()).unwrap_or(true);
+            
+            let student_text = student_answer.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let normalized = if trim_whitespace { student_text.trim() } else { student_text };
+            
+            accepted_answers.iter().any(|accepted| {
+                if case_sensitive {
+                    accepted == normalized
+                } else {
+                    accepted.to_lowercase() == normalized.to_lowercase()
+                }
+            })
+        }
+        "MATCH" => {
+            let correct_pairs = answer_key.get("match_pairs").and_then(|v| v.as_array());
+            let student_pairs = student_answer.get("pairs").and_then(|v| v.as_array());
+            
+            match (correct_pairs, student_pairs) {
+                (Some(correct), Some(student)) => {
+                    if correct.len() != student.len() {
+                        return false;
+                    }
+                    correct.iter().all(|cp| {
+                        let left_id = cp.get("left_id").and_then(|v| v.as_str()).unwrap_or("");
+                        let right_id = cp.get("right_id").and_then(|v| v.as_str()).unwrap_or("");
+                        student.iter().any(|sp| {
+                            sp.get("left_id").and_then(|v| v.as_str()).unwrap_or("") == left_id &&
+                            sp.get("right_id").and_then(|v| v.as_str()).unwrap_or("") == right_id
+                        })
+                    })
+                },
+                _ => false,
+            }
+        }
+        "FILL" => {
+            let correct_blanks = answer_key.get("fill_blanks").and_then(|v| v.as_array());
+            let student_blanks = student_answer.get("blanks").and_then(|v| v.as_array());
+            
+            match (correct_blanks, student_blanks) {
+                (Some(correct), Some(student)) => {
+                    if correct.len() != student.len() {
+                        return false;
+                    }
+                    correct.iter().enumerate().all(|(idx, correct_blank)| {
+                        let accepted_answers: Vec<String> = correct_blank
+                            .get("accepted_answers")
+                            .and_then(|v| v.as_array())
+                            .map(|arr| arr.iter().filter_map(|x| x.as_str()).map(|s| s.to_string())).collect())
+                            .unwrap_or_else(Vec::new);
+                        let case_sensitive = correct_blank.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+                        
+                        if let Some(student_blank) = student.get(idx) {
+                            let student_text = student_blank.get("value").and_then(|v| v.as_str()).unwrap_or("").trim();
+                            accepted_answers.iter().any(|accepted| {
+                                if case_sensitive {
+                                    accepted == student_text
+                                } else {
+                                    accepted.to_lowercase() == student_text.to_lowercase()
+                                }
+                            })
+                        } else {
+                            false
+                        }
+                    })
+                },
+                _ => false,
+            }
+        }
+        "NUMERIC" => {
+            let correct_value = answer_key.get("numeric_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let tolerance = answer_key.get("numeric_tolerance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let tolerance_type = answer_key.get("numeric_tolerance_type").and_then(|v| v.as_str()).unwrap_or("Absolute");
+            
+            let student_value = student_answer.get("value").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            if student_value.is_nan() {
+                return false;
+            }
+            
+            match tolerance_type {
+                "Percentage" => (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0),
+                _ => (student_value - correct_value).abs() <= tolerance,
+            }
+        }
         _ => false,
     }
 }
@@ -893,6 +996,16 @@ fn track_choice_distribution(
                 }
             }
         }
+        "ORD" => {
+            // Track order position frequency for ordering questions
+            if let Some(ordered_ids) = student_answer.get("ordered_ids").and_then(|v| v.as_array()) {
+                for (pos, choice_id) in ordered_ids.iter().filter_map(|v| v.as_str()).enumerate() {
+                    let key = format!("{}@pos{}", choice_id, pos);
+                    *distribution.entry(key).or_insert(0) += 1;
+                }
+            }
+        }
+        // Note: SHORT, MATCH, FILL, NUMERIC don't use choice distributions
         _ => {}
     }
 }
