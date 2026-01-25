@@ -65,7 +65,9 @@
 
                 // Sanitize URLs in href and src
                 if (key.toLowerCase() === 'href' || key.toLowerCase() === 'src') {
-                    const safeUrl = SafeURL.validate(String(value));
+                    // For internal/API URLs, we can allow HTTP in development
+                    // For production, consider setting allowHttp: false
+                    const safeUrl = SafeURL.validate(String(value), { allowHttp: true });
                     if (!safeUrl) {
                         throw new Error(`Invalid URL in ${key}: ${value}`);
                     }
@@ -153,26 +155,37 @@
      * Prevents javascript:, data:, and other dangerous URL schemes
      */
     const SafeURL = {
-        // Allowed URL protocols
-        ALLOWED_PROTOCOLS: ['https:', 'http:', 'mailto:', 'tel:'],
+        // Allowed URL protocols for external links (HTTPS only by default)
+        ALLOWED_PROTOCOLS_SECURE: ['https:', 'mailto:', 'tel:'],
+        
+        // Allowed protocols including HTTP (only for specific contexts)
+        ALLOWED_PROTOCOLS_WITH_HTTP: ['https:', 'http:', 'mailto:', 'tel:'],
 
         /**
          * Validate and sanitize a URL
          * 
          * @param {string} url - URL to validate
-         * @param {string} base - Optional base URL
+         * @param {object} options - Validation options
+         * @param {boolean} options.allowHttp - Allow HTTP protocol (default: false)
+         * @param {string} options.base - Base URL for relative URLs
          * @returns {string|null} Validated URL or null if invalid
          */
-        validate(url, base = window.location.origin) {
+        validate(url, options = {}) {
             if (!url || typeof url !== 'string') {
                 return null;
             }
+
+            const allowHttp = options.allowHttp || false;
+            const base = options.base || window.location.origin;
+            const allowedProtocols = allowHttp 
+                ? this.ALLOWED_PROTOCOLS_WITH_HTTP 
+                : this.ALLOWED_PROTOCOLS_SECURE;
 
             try {
                 const parsed = new URL(url, base);
 
                 // Check protocol
-                if (!this.ALLOWED_PROTOCOLS.includes(parsed.protocol)) {
+                if (!allowedProtocols.includes(parsed.protocol)) {
                     console.warn(`Blocked dangerous URL protocol: ${parsed.protocol}`);
                     return null;
                 }

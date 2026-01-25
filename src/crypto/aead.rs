@@ -21,6 +21,7 @@ use anyhow::{Context, Result};
 use getrandom::getrandom;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Once;
+use tracing::{info, warn, error};
 
 /// Global nonce counter for preventing nonce reuse
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(0);

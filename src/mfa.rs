@@ -16,8 +16,7 @@ use serde_json::json;
 use sha1::{Digest, Sha1};
 use tracing::{info, warn};
 use dashmap::DashMap;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 struct PreMfaCtx {
@@ -611,6 +610,9 @@ async fn post_mfa_verify(
         );
     }
 
+    // Track if there was a lockout/replay error
+    let mut mfa_error: Option<AppError> = None;
+    
     let otp_ok = body
         .otp
         .as_ref()
@@ -624,8 +626,8 @@ async fn post_mfa_verify(
                     match TOTP_VALIDATOR.verify_with_replay_check(pre.user_id, &secret_b32, o, now) {
                         Ok(valid) => return valid,
                         Err(e) => {
-                            // If locked out or replay detected, return the error upstream
-                            // We'll handle this after the backup code check
+                            // Store error to prevent backup code bypass
+                            mfa_error = Some(e);
                             return false;
                         }
                     }
@@ -634,6 +636,12 @@ async fn post_mfa_verify(
             false
         })
         .unwrap_or(false);
+    
+    // If there was a lockout or replay error, return it immediately
+    // This prevents bypassing rate limits with backup codes
+    if let Some(err) = mfa_error {
+        return Err(err);
+    }
 
     let mut used_backup = false;
     let mut updated_backup_json: Option<String> = None;
