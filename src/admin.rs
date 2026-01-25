@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn router() -> axum::Router<crate::state::AppState> {
-    use axum::routing::{get, post};
+    use axum::routing::{get, post, put};
     axum::Router::new()
         .route("/admin/qcm", post(post_upsert_draft))
         .route("/admin/qcm/:exam_id/publish", post(post_publish))
@@ -36,6 +36,7 @@ pub fn router() -> axum::Router<crate::state::AppState> {
         .route("/admin/cohorts/:cohort_id/members", get(get_cohort_members))
         .route("/admin/cohorts/:cohort_id/import_csv", post(post_import_csv))
         .route("/admin/users/:user_id/disable", post(post_disable_user))
+        .route("/admin/users/:user_id/accommodations", put(put_user_accommodations).get(get_user_accommodations))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1434,6 +1435,172 @@ pub async fn post_disable_user(
         user_id,
         disabled: body.disabled,
     }))
+}
+
+// ─────────────────────────────────────────────────────────────
+// Accommodations (CDC §28)
+// ─────────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct UserAccommodationsRequest {
+    pub time_multiplier_x100: Option<i64>,  // 100 = 1.0x, 150 = 1.5x, 200 = 2.0x
+    pub extra_time_ms: Option<i64>,
+    pub large_font: Option<bool>,
+    pub high_contrast: Option<bool>,
+    pub screen_reader_optimized: Option<bool>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UserAccommodationsResponse {
+    pub ok: bool,
+    pub user_id: i64,
+    pub accommodations: UserAccommodations,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UserAccommodations {
+    pub time_multiplier_x100: i64,
+    pub extra_time_ms: i64,
+    pub large_font: bool,
+    pub high_contrast: bool,
+    pub screen_reader_optimized: bool,
+    pub notes: Option<String>,
+}
+
+pub async fn put_user_accommodations(
+    State(state): State<AppState>,
+    Path(user_id): Path<i64>,
+    Extension(_ctx): Extension<AuthContext>,
+    Json(body): Json<UserAccommodationsRequest>,
+) -> Result<Json<UserAccommodationsResponse>, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+
+    // Validation
+    if let Some(mult) = body.time_multiplier_x100 {
+        if !(50..=400).contains(&mult) {
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_multiplier",
+                "Time multiplier must be between 0.5x (50) and 4.0x (400).",
+            ));
+        }
+    }
+    if let Some(extra) = body.extra_time_ms {
+        if extra < 0 || extra > 7200000 {
+            // max 2 hours extra
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_extra_time",
+                "Extra time must be between 0 and 7200000ms (2 hours).",
+            ));
+        }
+    }
+    if let Some(ref notes) = body.notes {
+        if notes.len() > 1000 {
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "notes_too_long",
+                "Notes must be <= 1000 characters.",
+            ));
+        }
+    }
+
+    // Check user exists
+    let exists: Option<i64> = conn
+        .query_row("SELECT user_id FROM users WHERE user_id=?1", params![user_id], |r| r.get(0))
+        .optional()
+        .map_err(internal_err)?;
+    if exists.is_none() {
+        return Err(AppError::new(StatusCode::NOT_FOUND, "user_not_found", "User not found."));
+    }
+
+    // Update accommodations
+    let tx = conn.transaction().map_err(internal_err)?;
+    if let Some(mult) = body.time_multiplier_x100 {
+        tx.execute(
+            "UPDATE users SET time_multiplier_x100=?1 WHERE user_id=?2",
+            params![mult, user_id],
+        )
+        .map_err(internal_err)?;
+    }
+    if let Some(extra) = body.extra_time_ms {
+        tx.execute(
+            "UPDATE users SET extra_time_ms=?1 WHERE user_id=?2",
+            params![extra, user_id],
+        )
+        .map_err(internal_err)?;
+    }
+    if let Some(lf) = body.large_font {
+        tx.execute(
+            "UPDATE users SET large_font=?1 WHERE user_id=?2",
+            params![if lf { 1 } else { 0 }, user_id],
+        )
+        .map_err(internal_err)?;
+    }
+    if let Some(hc) = body.high_contrast {
+        tx.execute(
+            "UPDATE users SET high_contrast=?1 WHERE user_id=?2",
+            params![if hc { 1 } else { 0 }, user_id],
+        )
+        .map_err(internal_err)?;
+    }
+    if let Some(sr) = body.screen_reader_optimized {
+        tx.execute(
+            "UPDATE users SET screen_reader_optimized=?1 WHERE user_id=?2",
+            params![if sr { 1 } else { 0 }, user_id],
+        )
+        .map_err(internal_err)?;
+    }
+    if let Some(ref notes) = body.notes {
+        tx.execute(
+            "UPDATE users SET accommodation_notes=?1 WHERE user_id=?2",
+            params![notes, user_id],
+        )
+        .map_err(internal_err)?;
+    }
+    tx.commit().map_err(internal_err)?;
+
+    // Fetch updated values
+    let accommodations = get_accommodations(&mut crate::db::conn(&state.db).map_err(internal_err)?, user_id)?;
+
+    Ok(Json(UserAccommodationsResponse {
+        ok: true,
+        user_id,
+        accommodations,
+    }))
+}
+
+pub async fn get_user_accommodations(
+    State(state): State<AppState>,
+    Path(user_id): Path<i64>,
+    Extension(_ctx): Extension<AuthContext>,
+) -> Result<Json<UserAccommodations>, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let accommodations = get_accommodations(&mut conn, user_id)?;
+    Ok(Json(accommodations))
+}
+
+fn get_accommodations(conn: &mut rusqlite::Connection, user_id: i64) -> Result<UserAccommodations, AppError> {
+    let row = conn
+        .query_row(
+            "SELECT time_multiplier_x100, extra_time_ms, large_font, high_contrast, screen_reader_optimized, accommodation_notes FROM users WHERE user_id=?1",
+            params![user_id],
+            |r| {
+                Ok(UserAccommodations {
+                    time_multiplier_x100: r.get(0)?,
+                    extra_time_ms: r.get(1)?,
+                    large_font: r.get::<_, i64>(2)? != 0,
+                    high_contrast: r.get::<_, i64>(3)? != 0,
+                    screen_reader_optimized: r.get::<_, i64>(4)? != 0,
+                    notes: r.get(5)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(internal_err)?;
+
+    row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "user_not_found", "User not found."))
 }
 
 
