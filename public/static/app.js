@@ -4091,7 +4091,7 @@ async function renderAdmin(){
         tr.appendChild(el("td",{text:r.latest_exam_version_id || ""}));
         const act = el("td",{});
         act.appendChild(el("button",{class:"btn small", text:"Éditer", onclick: ()=>openEditor(r.exam_id)}));
-        act.appendChild(el("button",{class:"btn small", text:"Exporter", onclick: async()=>{ try{ await downloadFromServer("/admin/exam/" + encodeURIComponent(r.exam_id) + "/export_draft.json", r.exam_id + "_draft.json"); }catch(e){ alert("Erreur: " + e.message);} }}));
+        act.appendChild(el("button",{class:"btn small", text:"Exporter", onclick: ()=>{ if(typeof QcmExport !== 'undefined') QcmExport.showExportModal(r.exam_id); else alert("Module d'export non chargé"); }}));
         act.appendChild(el("button",{class:"btn small", text:"Publier", onclick: async()=>{ try{ const resp = await api.postJson("/admin/qcm/" + encodeURIComponent(r.exam_id) + "/publish", {}); alert("Publié: " + resp.exam_version_id); }catch(e){ alert("Erreur: " + e.message);} }}));
         tr.appendChild(act);
         tbl.appendChild(tr);
