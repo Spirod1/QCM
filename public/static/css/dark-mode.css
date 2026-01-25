@@ -1,0 +1,375 @@
+/* Dark Mode Support */
+
+/* ============================================
+   DARK MODE VARIABLES
+   ============================================ */
+
+[data-theme="dark"] {
+  /* Backgrounds */
+  --bg-primary: #000000;
+  --bg-secondary: #1C1C1E;
+  --bg-tertiary: #2C2C2E;
+  --bg-grouped: #1C1C1E;
+  
+  /* Text Colors */
+  --text-primary: #FFFFFF;
+  --text-secondary: rgba(235, 235, 245, 0.6);
+  --text-tertiary: rgba(235, 235, 245, 0.3);
+  --text-quaternary: rgba(235, 235, 245, 0.18);
+  
+  /* Shadows (darker and more prominent) */
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 4px 20px rgba(0, 0, 0, 0.6);
+  --shadow-xl: 0 8px 32px rgba(0, 0, 0, 0.7);
+}
+
+/* Auto dark mode based on system preference */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    /* Backgrounds */
+    --bg-primary: #000000;
+    --bg-secondary: #1C1C1E;
+    --bg-tertiary: #2C2C2E;
+    --bg-grouped: #1C1C1E;
+    
+    /* Text Colors */
+    --text-primary: #FFFFFF;
+    --text-secondary: rgba(235, 235, 245, 0.6);
+    --text-tertiary: rgba(235, 235, 245, 0.3);
+    --text-quaternary: rgba(235, 235, 245, 0.18);
+    
+    /* Shadows */
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+    --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.5);
+    --shadow-lg: 0 4px 20px rgba(0, 0, 0, 0.6);
+    --shadow-xl: 0 8px 32px rgba(0, 0, 0, 0.7);
+  }
+}
+
+/* ============================================
+   DARK MODE COMPONENT ADJUSTMENTS
+   ============================================ */
+
+@media (prefers-color-scheme: dark) {
+  /* Cards */
+  .card {
+    background: var(--bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  /* Buttons */
+  .btn-secondary {
+    background: var(--bg-tertiary);
+    color: var(--apple-blue);
+  }
+  
+  .btn-outline {
+    border-color: rgba(255, 255, 255, 0.3);
+    color: var(--text-primary);
+  }
+  
+  .btn-outline:hover:not(:disabled) {
+    border-color: var(--apple-blue);
+    background: var(--apple-blue);
+    color: white;
+  }
+  
+  /* Forms */
+  .form-input,
+  .form-select,
+  .form-textarea {
+    background: var(--bg-secondary);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
+  }
+  
+  .form-input:focus,
+  .form-select:focus,
+  .form-textarea:focus {
+    background: var(--bg-tertiary);
+    border-color: var(--apple-blue);
+  }
+  
+  /* Modals */
+  .modal {
+    background: var(--bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  .modal-header,
+  .modal-footer {
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  
+  /* Error Toast */
+  .error-toast {
+    background: var(--bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  .error-toast-details {
+    background: var(--bg-tertiary);
+  }
+  
+  /* Media Upload */
+  .media-upload-zone {
+    background: var(--bg-secondary);
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+  
+  .media-upload-zone:hover,
+  .media-upload-zone.dragging {
+    background: rgba(0, 122, 255, 0.1);
+    border-color: var(--apple-blue);
+  }
+  
+  /* Exam Interface */
+  .exam-header,
+  .exam-question,
+  .exam-navigation {
+    background: var(--bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  .exam-answer {
+    background: var(--bg-tertiary);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  
+  .exam-answer:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+  
+  .exam-answer.selected {
+    background: rgba(0, 122, 255, 0.2);
+    border-color: var(--apple-blue);
+  }
+  
+  /* Dashboard */
+  .dashboard-hero {
+    background: var(--bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  .stat-card {
+    background: var(--bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  /* QCM Editor */
+  .qcm-editor-sidebar,
+  .qcm-editor-main,
+  .qcm-editor-properties {
+    background: var(--bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  .question-list-item {
+    background: var(--bg-tertiary);
+  }
+  
+  .question-list-item:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+  
+  .question-list-item.active {
+    background: rgba(0, 122, 255, 0.2);
+  }
+  
+  /* Lists */
+  .list-item {
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  
+  .list-item:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+  
+  /* Badges */
+  .badge-primary {
+    background: rgba(0, 122, 255, 0.2);
+  }
+  
+  .badge-success {
+    background: rgba(52, 199, 89, 0.2);
+  }
+  
+  .badge-danger {
+    background: rgba(255, 59, 48, 0.2);
+  }
+  
+  .badge-warning {
+    background: rgba(255, 149, 0, 0.2);
+  }
+  
+  .badge-neutral {
+    background: var(--bg-tertiary);
+  }
+  
+  /* Alerts */
+  .alert-info {
+    background: rgba(0, 122, 255, 0.2);
+  }
+  
+  .alert-success {
+    background: rgba(52, 199, 89, 0.2);
+  }
+  
+  .alert-warning {
+    background: rgba(255, 149, 0, 0.2);
+  }
+  
+  .alert-danger {
+    background: rgba(255, 59, 48, 0.2);
+  }
+  
+  /* Progress Bar */
+  .progress-bar {
+    background: var(--bg-tertiary);
+  }
+  
+  /* Divider */
+  .divider,
+  .divider-vertical {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  
+  /* Skeleton Loading */
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--bg-tertiary) 0%,
+      rgba(255, 255, 255, 0.05) 50%,
+      var(--bg-tertiary) 100%
+    );
+  }
+}
+
+/* ============================================
+   DARK MODE TOGGLE
+   ============================================ */
+
+.theme-toggle {
+  position: relative;
+  width: 60px;
+  height: 32px;
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: background var(--transition-normal);
+  border: none;
+  padding: 0;
+}
+
+.theme-toggle:hover {
+  background: var(--bg-secondary);
+}
+
+.theme-toggle-slider {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  background: white;
+  border-radius: var(--radius-full);
+  transition: all var(--transition-normal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+[data-theme="dark"] .theme-toggle-slider {
+  left: 32px;
+  background: var(--bg-primary);
+}
+
+.theme-toggle-icon-light {
+  display: block;
+}
+
+.theme-toggle-icon-dark {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle-icon-light {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle-icon-dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle-slider {
+    left: 32px;
+    background: var(--bg-primary);
+  }
+  
+  :root:not([data-theme="light"]) .theme-toggle-icon-light {
+    display: none;
+  }
+  
+  :root:not([data-theme="light"]) .theme-toggle-icon-dark {
+    display: block;
+  }
+}
+
+/* ============================================
+   DARK MODE IMAGES
+   ============================================ */
+
+@media (prefers-color-scheme: dark) {
+  /* Reduce brightness of images slightly in dark mode */
+  img:not([data-theme-ignore]) {
+    opacity: 0.9;
+  }
+  
+  img:not([data-theme-ignore]):hover {
+    opacity: 1;
+  }
+}
+
+/* ============================================
+   CODE BLOCKS (for error details)
+   ============================================ */
+
+@media (prefers-color-scheme: dark) {
+  pre, code {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+}
+
+/* ============================================
+   SELECTION IN DARK MODE
+   ============================================ */
+
+@media (prefers-color-scheme: dark) {
+  ::selection {
+    background: rgba(0, 122, 255, 0.4);
+    color: white;
+  }
+}
+
+/* ============================================
+   SCROLLBAR IN DARK MODE
+   ============================================ */
+
+@media (prefers-color-scheme: dark) {
+  ::-webkit-scrollbar-track {
+    background: var(--bg-secondary);
+  }
+  
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+  }
+  
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.3);
+  }
+}
