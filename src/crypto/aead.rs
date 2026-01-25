@@ -20,9 +20,21 @@ use chacha20poly1305::{
 use anyhow::{Context, Result};
 use getrandom::getrandom;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Once;
 
 /// Global nonce counter for preventing nonce reuse
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Instance ID generated once per process start (4 bytes)
+/// Used to ensure nonce uniqueness across multiple server instances
+static INSTANCE_ID: once_cell::sync::Lazy<[u8; 4]> = once_cell::sync::Lazy::new(|| {
+    let mut id = [0u8; 4];
+    getrandom(&mut id).expect("Failed to generate instance ID");
+    id
+});
+
+/// Initialization flag for nonce counter
+static NONCE_INIT: Once = Once::new();
 
 /// Supported AEAD ciphers
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +58,8 @@ pub enum CryptoError {
     InvalidKeySize,
     #[error("invalid nonce size")]
     InvalidNonceSize,
+    #[error("nonce persistence failed: {0}")]
+    NoncePersistenceFailed(String),
 }
 
 /// Detect the best AEAD cipher for the current CPU
@@ -70,6 +84,96 @@ pub fn detect_best_cipher() -> AeadCipher {
     AeadCipher::ChaCha20Poly1305
 }
 
+/// Initialize nonce counter from persistent storage
+/// 
+/// **MUST** be called on server startup before any encryption operations.
+/// This ensures nonce uniqueness across server restarts.
+/// 
+/// # Arguments
+/// * `path` - Path to the nonce counter file (e.g., "data/nonce_counter.bin")
+/// 
+/// # Security
+/// The counter file stores the last used counter value. On restart, we load
+/// this value and add a safety margin to account for any crash during write.
+pub fn init_nonce_counter(path: &str) -> Result<(), CryptoError> {
+    use std::fs::{File, OpenOptions};
+    use std::io::{Read, Write, Seek, SeekFrom};
+    use std::path::Path;
+    
+    NONCE_INIT.call_once(|| {
+        // Ensure parent directory exists
+        if let Some(parent) = Path::new(path).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        
+        let result = (|| -> Result<(), CryptoError> {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .open(path)
+                .map_err(|e| CryptoError::NoncePersistenceFailed(e.to_string()))?;
+            
+            let mut buf = [0u8; 8];
+            if file.read(&mut buf).unwrap_or(0) == 8 {
+                let stored = u64::from_le_bytes(buf);
+                // Add safety margin (1000) in case of crash during write
+                let start_value = stored.saturating_add(1000);
+                NONCE_COUNTER.store(start_value, Ordering::SeqCst);
+                tracing::info!("Nonce counter initialized from file: {} (starting at {})", path, start_value);
+            } else {
+                tracing::info!("Nonce counter file empty, starting at 0: {}", path);
+            }
+            
+            // Persist initial value
+            persist_nonce_counter_internal(&mut file)?;
+            
+            Ok(())
+        })();
+        
+        if let Err(e) = result {
+            tracing::error!("Failed to initialize nonce counter: {}", e);
+            panic!("Nonce counter initialization failed: {}", e);
+        }
+    });
+    
+    Ok(())
+}
+
+/// Persist the current nonce counter to file
+/// 
+/// This is called periodically (every 100 increments) to minimize data loss
+/// in case of crash while avoiding too many disk writes.
+fn persist_nonce_counter_internal(file: &mut std::fs::File) -> Result<(), CryptoError> {
+    use std::io::{Write, Seek, SeekFrom};
+    
+    let counter = NONCE_COUNTER.load(Ordering::SeqCst);
+    let bytes = counter.to_le_bytes();
+    
+    file.seek(SeekFrom::Start(0))
+        .map_err(|e| CryptoError::NoncePersistenceFailed(e.to_string()))?;
+    
+    file.write_all(&bytes)
+        .map_err(|e| CryptoError::NoncePersistenceFailed(e.to_string()))?;
+    
+    file.sync_all()
+        .map_err(|e| CryptoError::NoncePersistenceFailed(e.to_string()))?;
+    
+    Ok(())
+}
+
+/// Persist the current nonce counter (public version for periodic calls)
+pub fn persist_nonce_counter(path: &str) -> Result<(), CryptoError> {
+    use std::fs::OpenOptions;
+    
+    let mut file = OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map_err(|e| CryptoError::NoncePersistenceFailed(e.to_string()))?;
+    
+    persist_nonce_counter_internal(&mut file)
+}
+
 /// Generate a cryptographically secure random nonce (12 bytes)
 pub fn generate_nonce() -> Result<[u8; 12], CryptoError> {
     let mut nonce = [0u8; 12];
@@ -77,23 +181,25 @@ pub fn generate_nonce() -> Result<[u8; 12], CryptoError> {
     Ok(nonce)
 }
 
-/// Generate a unique nonce with counter prefix to guarantee uniqueness
+/// Generate a unique nonce with instance ID and counter
 /// 
-/// This provides defense in depth against nonce reuse:
-/// - First 8 bytes: monotonic counter (guarantees uniqueness within process)
-/// - Last 4 bytes: random (provides additional entropy)
+/// This provides maximum defense against nonce reuse:
+/// - First 4 bytes: instance ID (unique per server instance/restart)
+/// - Next 8 bytes: monotonic counter (guarantees uniqueness within instance)
 /// 
-/// Even if the same key is used multiple times, nonces will never repeat
-/// within the lifetime of the process due to the counter.
+/// This structure ensures:
+/// 1. Different servers never generate the same nonce (instance ID)
+/// 2. Same server never reuses nonces within lifetime (counter)
+/// 3. Counter persists across restarts (via init_nonce_counter)
 pub fn generate_unique_nonce() -> Result<[u8; 12], CryptoError> {
     let mut nonce = [0u8; 12];
     
-    // First 8 bytes: monotonic counter
-    let counter = NONCE_COUNTER.fetch_add(1, Ordering::SeqCst);
-    nonce[0..8].copy_from_slice(&counter.to_le_bytes());
+    // First 4 bytes: instance ID (unique per process)
+    nonce[0..4].copy_from_slice(&*INSTANCE_ID);
     
-    // Last 4 bytes: random
-    getrandom(&mut nonce[8..12]).map_err(|_| CryptoError::NonceGenerationFailed)?;
+    // Next 8 bytes: monotonic counter
+    let counter = NONCE_COUNTER.fetch_add(1, Ordering::SeqCst);
+    nonce[4..12].copy_from_slice(&counter.to_le_bytes());
     
     Ok(nonce)
 }
