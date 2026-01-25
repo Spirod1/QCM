@@ -659,8 +659,20 @@ fn extract_hint(headers: &HeaderMap) -> Option<AccessHint> {
 
 /// Get QR code SVG for an access link
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QrFormat {
+    Png,
+    Svg,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct QrCodeParams {
-    format: Option<String>, // "png" or "svg", default "svg"
+    #[serde(default = "default_format")]
+    format: QrFormat,
+}
+
+fn default_format() -> QrFormat {
+    QrFormat::Svg
 }
 
 pub async fn get_access_link_qr(
@@ -686,11 +698,9 @@ pub async fn get_access_link_qr(
     // Generate URL using the code
     let url = format!("{}/code/{}", state.cfg.base_origin(), code);
     
-    // Determine format (default to SVG for backward compatibility)
-    let format = params.format.as_deref().unwrap_or("svg");
-    
-    match format {
-        "png" => {
+    // Generate QR code based on format
+    match params.format {
+        QrFormat::Png => {
             // Generate QR code as PNG
             let png_data = crate::qrcode::generate_qr_png(&url, 300).map_err(|e| {
                 internal_err(format!("QR code generation failed: {}", e))
@@ -709,8 +719,8 @@ pub async fn get_access_link_qr(
                 png_data
             ))
         }
-        _ => {
-            // Default to SVG
+        QrFormat::Svg => {
+            // Generate QR code as SVG
             let svg = crate::qrcode::generate_qr_svg(&url, 300).map_err(|e| {
                 internal_err(format!("QR code generation failed: {}", e))
             })?;
