@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS users(
   role TEXT NOT NULL CHECK(role IN ('admin','grader','student')),
   pw_hash TEXT NOT NULL,
   user_storage_ns TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions(
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS exam_versions(
   duration_ms INTEGER NOT NULL,
   question_order_random INTEGER NOT NULL DEFAULT 1,
   window_size INTEGER NOT NULL,
+  score_visible_to_student INTEGER NOT NULL DEFAULT 0,
   created_at_ms INTEGER NOT NULL,
   published_by_user_id INTEGER NOT NULL,
   FOREIGN KEY(exam_id) REFERENCES exams(exam_id) ON DELETE RESTRICT,

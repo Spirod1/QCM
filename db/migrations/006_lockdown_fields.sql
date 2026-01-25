@@ -1,6 +1,4 @@
 -- 0006_lockdown_fields.sql - server-authoritative liveness lockdown fields
-PRAGMA foreign_keys = OFF;
-BEGIN;
 
 -- Rebuild attempts to:
 -- - enforce last_seen_ms NOT NULL DEFAULT 0 (previously nullable)
@@ -69,6 +67,3 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_active_attempt ON attempts(exam_version_id,
 WHERE state IN ('PREOPEN','ACTIVE','LOCKDOWN');
 
 CREATE INDEX IF NOT EXISTS idx_attempts_exam ON attempts(exam_version_id, state);
-
-COMMIT;
-PRAGMA foreign_keys = ON;

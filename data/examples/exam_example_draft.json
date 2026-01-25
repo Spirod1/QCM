@@ -6,7 +6,7 @@
   "score_visible_to_student": false,
   "questions": [
     {
-      "qtype": "SCQ",
+      "type": "SCQ",
       "stem": "Rust: quel mot-clé déclare une variable immuable ?",
       "choices": [
         {
@@ -28,7 +28,7 @@
       "weight_milli": 10000
     },
     {
-      "qtype": "TF",
+      "type": "TF",
       "stem": "TLS protège contre l'écoute passive sur le réseau.",
       "choices": [
         {
@@ -47,7 +47,7 @@
       "weight_milli": 10000
     },
     {
-      "qtype": "MCQ",
+      "type": "MCQ",
       "stem": "Sélectionnez des propriétés de l'AES-GCM",
       "choices": [
         {

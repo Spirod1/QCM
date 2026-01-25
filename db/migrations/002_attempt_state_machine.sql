@@ -1,6 +1,6 @@
 -- 0002_attempt_state_machine.sql - tighten attempts invariants
-PRAGMA foreign_keys = OFF;
-BEGIN;
+-- Note: This migration is wrapped in a transaction by the migration runner,
+-- so we don't use BEGIN/COMMIT. We also can't use PRAGMA foreign_keys inside a transaction.
 
 -- Rebuild attempts to enforce max_progress DEFAULT 0 (instead of -1) and keep schema stable.
 CREATE TABLE IF NOT EXISTS attempts_new(
@@ -54,6 +54,3 @@ WHERE state IN ('PREOPEN','ACTIVE','LOCKDOWN');
 
 -- supporting index
 CREATE INDEX IF NOT EXISTS idx_attempts_exam ON attempts(exam_version_id, state);
-
-COMMIT;
-PRAGMA foreign_keys = ON;

@@ -37,6 +37,7 @@ pub fn router() -> axum::Router<crate::state::AppState> {
         .route("/admin/cohorts/:cohort_id/import_csv", post(post_import_csv))
         .route("/admin/users/:user_id/disable", post(post_disable_user))
         .route("/admin/users/:user_id/accommodations", put(put_user_accommodations).get(get_user_accommodations))
+        .route("/admin/qcm/:exam_version_id/preview", get(get_preview))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1604,6 +1605,218 @@ fn get_accommodations(conn: &mut rusqlite::Connection, user_id: i64) -> Result<U
 }
 
 
+
+// ============================================================
+// Preview Mode Structures (CDC §17)
+// ============================================================
+
+#[derive(Debug, Serialize)]
+pub struct PreviewResponse {
+    pub exam_version_id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub duration_ms: i64,
+    pub mode: String,  // EXAM or TRAINING
+    pub questions: Vec<PreviewQuestion>,
+    pub total_questions: usize,
+    pub preview_mode: bool,  // Always true
+    pub metadata: PreviewMetadata,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PreviewMetadata {
+    pub title: String,
+    pub duration_minutes: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PreviewQuestion {
+    pub question_id: String,
+    pub qtype: String,  // SCQ, MCQ, TF
+    pub stem: String,
+    pub choices: Vec<PreviewChoice>,
+    pub correct_answer: CorrectAnswer,  // Visible in preview!
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explanation: Option<String>,     // Visible in preview!
+    pub tags: Vec<String>,
+    pub weight_milli: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_url: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PreviewChoice {
+    pub id: String,
+    pub label: String,
+    pub is_correct: bool,  // Visible in preview!
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum CorrectAnswer {
+    SCQ { choice_id: String },
+    MCQ { choice_ids: Vec<String> },
+    TF { value: bool, choice_id: String },
+}
+
+/// GET /admin/qcm/:exam_version_id/preview
+/// Returns complete QCM for preview (admin only)
+/// No attempt creation, no scoring
+pub async fn get_preview(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+    Path(exam_version_id): Path<String>,
+) -> Result<Json<PreviewResponse>, AppError> {
+    // Verify that the user is admin (middleware already enforces this, but double-check)
+    if auth.role != Role::Admin {
+        return Err(AppError::new(StatusCode::FORBIDDEN, "admin_required", "Admin access required"));
+    }
+    
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    
+    // Fetch exam version metadata
+    let (title, duration_ms, state_str): (String, i64, String) = conn
+        .query_row(
+            "SELECT title, duration_ms, state FROM exam_versions WHERE exam_version_id=?1",
+            params![exam_version_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        )
+        .optional()
+        .map_err(internal_err)?
+        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Exam version not found."))?;
+    
+    // Fetch all questions for this exam version
+    let mut stmt = conn
+        .prepare(
+            "SELECT question_id, qtype, stem, choices_json, answer_json, explanation, tags_json, weight_milli, position
+             FROM questions WHERE exam_version_id=?1 ORDER BY position ASC"
+        )
+        .map_err(internal_err)?;
+    
+    let rows = stmt
+        .query_map(params![exam_version_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,  // question_id
+                r.get::<_, String>(1)?,  // qtype
+                r.get::<_, String>(2)?,  // stem
+                r.get::<_, String>(3)?,  // choices_json
+                r.get::<_, String>(4)?,  // answer_json
+                r.get::<_, Option<String>>(5)?,  // explanation
+                r.get::<_, String>(6)?,  // tags_json
+                r.get::<_, i64>(7)?,     // weight_milli
+            ))
+        })
+        .map_err(internal_err)?;
+    
+    let mut questions: Vec<PreviewQuestion> = Vec::new();
+    
+    for row in rows {
+        let (question_id, qtype, stem, choices_json, answer_json, explanation, tags_json, weight_milli) = 
+            row.map_err(internal_err)?;
+        
+        // Parse choices
+        let choices_raw: Vec<Value> = serde_json::from_str(&choices_json)
+            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "parse_error", "Failed to parse choices"))?;
+        
+        // Parse answer
+        let answer_raw: Value = serde_json::from_str(&answer_json)
+            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "parse_error", "Failed to parse answer"))?;
+        
+        // Parse tags
+        let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
+        
+        // Build correct answer and choices with is_correct flag
+        let (correct_answer, choices) = match qtype.as_str() {
+            "SCQ" => {
+                let correct_choice_id = answer_raw.get("scq_choice_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                
+                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
+                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let is_correct = id == correct_choice_id;
+                    PreviewChoice { id, label, is_correct }
+                }).collect();
+                
+                (CorrectAnswer::SCQ { choice_id: correct_choice_id.to_string() }, choices)
+            },
+            "MCQ" => {
+                let correct_choice_ids: Vec<String> = answer_raw.get("mcq_choice_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                    .unwrap_or_default();
+                
+                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
+                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let is_correct = correct_choice_ids.contains(&id);
+                    PreviewChoice { id, label, is_correct }
+                }).collect();
+                
+                (CorrectAnswer::MCQ { choice_ids: correct_choice_ids }, choices)
+            },
+            "TF" => {
+                let correct_choice_id = answer_raw.get("tf_choice_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                
+                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
+                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let is_correct = id == correct_choice_id;
+                    PreviewChoice { id, label, is_correct }
+                }).collect();
+                
+                // Determine the boolean value (true if first choice is correct)
+                let value = choices.first().map(|c| c.is_correct).unwrap_or(true);
+                
+                (CorrectAnswer::TF { value, choice_id: correct_choice_id.to_string() }, choices)
+            },
+            _ => {
+                // Fallback for unknown types
+                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
+                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    PreviewChoice { id, label, is_correct: false }
+                }).collect();
+                
+                (CorrectAnswer::SCQ { choice_id: String::new() }, choices)
+            }
+        };
+        
+        questions.push(PreviewQuestion {
+            question_id,
+            qtype,
+            stem,
+            choices,
+            correct_answer,
+            explanation,
+            tags,
+            weight_milli,
+            media_url: None,  // TODO: Add media support if needed
+        });
+    }
+    
+    let total_questions = questions.len();
+    let duration_minutes = duration_ms / 60000;
+    
+    Ok(Json(PreviewResponse {
+        exam_version_id: exam_version_id.clone(),
+        title: title.clone(),
+        description: None,
+        duration_ms,
+        mode: state_str,
+        questions,
+        total_questions,
+        preview_mode: true,
+        metadata: PreviewMetadata {
+            title,
+            duration_minutes,
+        },
+    }))
+}
 
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
     AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")

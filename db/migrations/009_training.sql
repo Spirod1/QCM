@@ -1,5 +1,4 @@
 -- Training mode tables (separate from EXAM)
-BEGIN;
 
 CREATE TABLE IF NOT EXISTS training_decks (
   deck_id TEXT PRIMARY KEY,
@@ -53,5 +52,3 @@ CREATE TABLE IF NOT EXISTS training_mistakes (
 CREATE INDEX IF NOT EXISTS training_questions_deck ON training_questions(deck_id);
 CREATE INDEX IF NOT EXISTS training_mistakes_user_deck ON training_mistakes(user_id, deck_id);
 CREATE INDEX IF NOT EXISTS training_attempts_session ON training_attempts(session_id);
-
-COMMIT;
