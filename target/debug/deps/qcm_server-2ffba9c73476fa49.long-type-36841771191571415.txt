@@ -1,2 +1,0 @@
-fn(axum::extract::State<AppState>, axum::extract::Path<std::string::String>, HeaderMap, std::option::Option<Extension<models::AuthContext>>, Json<models::SealRequest>) -> impl std::future::Future<Output = Result<Json<models::SealResponse>, AppError>> {post_seal}
-fn(axum::extract::State<AppState>, axum::extract::Path<std::string::String>, HeaderMap, std::option::Option<Extension<models::AuthContext>>, Json<models::SealRequest>) -> impl std::future::Future<Output = Result<Json<models::SealResponse>, AppError>> {post_seal}: Handler<_, _, _>
