@@ -10,6 +10,40 @@ use rand_core::RngCore;
 use rand_core::OsRng;
 use rusqlite::{params, OptionalExtension};
 use serde_json::json;
+use getrandom::getrandom;
+
+/// Generate a cryptographically secure token with dual entropy sources
+/// 
+/// Provides defense in depth by mixing two independent entropy sources:
+/// 1. getrandom (system entropy via syscall)
+/// 2. OsRng (Rust's OS RNG)
+/// 
+/// The two sources are XORed together, ensuring that even if one source
+/// is compromised, the token remains secure as long as the other source
+/// provides good entropy.
+fn generate_secure_token() -> anyhow::Result<[u8; 32]> {
+    let mut token = [0u8; 32];
+    
+    // Primary entropy source (getrandom syscall)
+    getrandom(&mut token).map_err(|_| {
+        anyhow::anyhow!("Failed to generate secure token: entropy source failure")
+    })?;
+    
+    // Secondary entropy source (OsRng)
+    let mut rng = OsRng;
+    let mut secondary = [0u8; 32];
+    rng.fill_bytes(&mut secondary);
+    
+    // XOR both sources for defense in depth
+    for i in 0..32 {
+        token[i] ^= secondary[i];
+    }
+    
+    // Securely zero secondary buffer
+    crate::crypto::secure_zero::secure_zero(&mut secondary);
+    
+    Ok(token)
+}
 
 fn parse_cookie(cookies: &str, name: &str) -> Option<String> {
     for part in cookies.split(';') {
@@ -441,13 +475,10 @@ pub fn verify_password(pw_hash: &str, password: &str) -> bool {
 }
 
 pub(crate) fn create_session(conn: &mut rusqlite::Connection, user_id: i64, ttl_minutes: u64, single_session_per_user: bool) -> anyhow::Result<(String, String)> {
-    let mut sid = [0u8; 32];
-    let mut rng = OsRng;
-    rng.fill_bytes(&mut sid);
+    let sid = generate_secure_token()?;
     let session_id = b64url_encode(&sid);
 
-    let mut csrf = [0u8; 32];
-    rng.fill_bytes(&mut csrf);
+    let csrf = generate_secure_token()?;
     let csrf_token = b64url_encode(&csrf);
 
     let now = now_ms();
@@ -479,13 +510,10 @@ pub(crate) fn create_pre_mfa_session(
     ttl_minutes: u64,
     single_session_per_user: bool,
 ) -> anyhow::Result<(String, String)> {
-    let mut sid = [0u8; 32];
-    let mut rng = OsRng;
-    rng.fill_bytes(&mut sid);
+    let sid = generate_secure_token()?;
     let pre_session_id = b64url_encode(&sid);
 
-    let mut csrf = [0u8; 32];
-    rng.fill_bytes(&mut csrf);
+    let csrf = generate_secure_token()?;
     let csrf_token = b64url_encode(&csrf);
 
     let now = now_ms();
@@ -587,19 +615,15 @@ pub async fn setup_first_admin(
     
     let username = if existing_count > 0 {
         // Append random suffix to avoid collision
-        let mut suffix = [0u8; 4];
-        let mut rng = OsRng;
-        rng.fill_bytes(&mut suffix);
-        format!("{}_{}", username_candidate, b64url_encode(&suffix))
+        let suffix_token = generate_secure_token()?;
+        format!("{}_{}", username_candidate, b64url_encode(&suffix_token[0..4]))
     } else {
         username_candidate.to_string()
     };
 
     // Generate unique user_storage_ns
-    let mut ns_bytes = [0u8; 16];
-    let mut rng = OsRng;
-    rng.fill_bytes(&mut ns_bytes);
-    let user_storage_ns = b64url_encode(&ns_bytes);
+    let ns_token = generate_secure_token()?;
+    let user_storage_ns = b64url_encode(&ns_token[0..16]);
 
     let now = now_ms();
 
