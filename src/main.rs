@@ -1,6 +1,7 @@
 mod admin;
 mod admin_alerts;
 mod alerting;
+mod analytics;
 mod audit;
 mod auth;
 mod access_links;
@@ -325,6 +326,14 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         )
         .merge(
             admin::router()
+                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::csrf_check,
+                )),
+        )
+        .merge(
+            analytics::router()
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),

@@ -1,6 +1,7 @@
 target/
 Cargo.lock
 /target/
+!/db/migrations/
 /db/*.db
 /db/*.db-wal
 /db/*.db-shm
@@ -41,6 +42,7 @@ Cargo.lock
 # Local data
 /data/
 /db/
+!/db/migrations/
 
 # Logs
 *.log
