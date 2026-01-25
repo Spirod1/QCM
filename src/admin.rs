@@ -252,6 +252,97 @@ fn build_answer_key(qtype: &str, draft_answer: &Value, choices: &[Value]) -> Res
             ids.dedup();
             Ok(json!({"mcq_choice_ids": ids}))
         }
+        "ORD" => {
+            // Ordering: expects "ord_indices" array with correct order
+            let arr = draft_answer.get("ord_indices").and_then(|v| v.as_array()).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "ORD answer requires ord_indices."))?;
+            let mut ids: Vec<String> = Vec::new();
+            for v in arr {
+                let idx = v.as_i64().ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "ORD indices must be integers."))?;
+                let choice = choices.get(idx as usize).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "ORD index out of range."))?;
+                let cid = choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                ids.push(cid.to_string());
+            }
+            Ok(json!({"ord_ordered_ids": ids}))
+        }
+        "SHORT" => {
+            // Short answer: expects "accepted_answers" array, "case_sensitive" bool, "trim_whitespace" bool
+            let accepted = draft_answer.get("accepted_answers").and_then(|v| v.as_array())
+                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "SHORT answer requires accepted_answers array."))?;
+            let accepted_strs: Vec<String> = accepted.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.to_string())
+                .collect();
+            if accepted_strs.is_empty() {
+                return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "SHORT answer requires at least one accepted answer."));
+            }
+            let case_sensitive = draft_answer.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+            let trim_whitespace = draft_answer.get("trim_whitespace").and_then(|v| v.as_bool()).unwrap_or(true);
+            Ok(json!({
+                "short_accepted_answers": accepted_strs,
+                "short_case_sensitive": case_sensitive,
+                "short_trim_whitespace": trim_whitespace
+            }))
+        }
+        "MATCH" => {
+            // Matching: expects "pairs" array with {left_index, right_index}
+            let pairs = draft_answer.get("pairs").and_then(|v| v.as_array())
+                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH answer requires pairs array."))?;
+            let mut pair_objs: Vec<Value> = Vec::new();
+            for p in pairs {
+                let left_idx = p.get("left_index").and_then(|v| v.as_i64())
+                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH pair requires left_index."))?;
+                let right_idx = p.get("right_index").and_then(|v| v.as_i64())
+                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH pair requires right_index."))?;
+                let left_choice = choices.get(left_idx as usize)
+                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH left_index out of range."))?;
+                let right_choice = choices.get(right_idx as usize)
+                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH right_index out of range."))?;
+                let left_id = left_choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let right_id = right_choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                pair_objs.push(json!({"left_id": left_id, "right_id": right_id}));
+            }
+            Ok(json!({"match_pairs": pair_objs}))
+        }
+        "FILL" => {
+            // Fill in the blank: expects "blanks" array with {blank_id, accepted_answers, case_sensitive}
+            let blanks = draft_answer.get("blanks").and_then(|v| v.as_array())
+                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "FILL answer requires blanks array."))?;
+            let mut blank_objs: Vec<Value> = Vec::new();
+            for (idx, b) in blanks.iter().enumerate() {
+                let accepted = b.get("accepted_answers").and_then(|v| v.as_array())
+                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "FILL blank requires accepted_answers."))?;
+                let accepted_strs: Vec<String> = accepted.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .collect();
+                if accepted_strs.is_empty() {
+                    return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "FILL blank requires at least one accepted answer."));
+                }
+                let case_sensitive = b.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+                blank_objs.push(json!({
+                    "blank_id": format!("blank_{}", idx),
+                    "accepted_answers": accepted_strs,
+                    "case_sensitive": case_sensitive
+                }));
+            }
+            Ok(json!({"fill_blanks": blank_objs}))
+        }
+        "NUMERIC" => {
+            // Numeric: expects "value" (f64), "tolerance" (f64), "tolerance_type" ("Absolute" | "Percentage")
+            let value = draft_answer.get("value").and_then(|v| v.as_f64())
+                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "NUMERIC answer requires value."))?;
+            let tolerance = draft_answer.get("tolerance").and_then(|v| v.as_f64())
+                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "NUMERIC answer requires tolerance."))?;
+            let tolerance_type = draft_answer.get("tolerance_type").and_then(|v| v.as_str()).unwrap_or("Absolute");
+            if tolerance_type != "Absolute" && tolerance_type != "Percentage" {
+                return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "NUMERIC tolerance_type must be 'Absolute' or 'Percentage'."));
+            }
+            Ok(json!({
+                "numeric_value": value,
+                "numeric_tolerance": tolerance,
+                "numeric_tolerance_type": tolerance_type
+            }))
+        }
         _ => Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_type", "Invalid question type.")),
     }
 }
