@@ -51,15 +51,6 @@ pub enum RunStatus {
 }
 
 impl RunStatus {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            RunStatus::Scheduled => "scheduled",
-            RunStatus::Open => "open",
-            RunStatus::Closed => "closed",
-            RunStatus::Cancelled => "cancelled",
-        }
-    }
-    
     pub fn from_str(s: &str) -> Option<Self> {
         match s {
             "scheduled" => Some(RunStatus::Scheduled),
