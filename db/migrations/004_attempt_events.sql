@@ -1,6 +1,4 @@
 -- 0004_attempt_events.sql - anti-cheat events (seq + meta)
-PRAGMA foreign_keys = OFF;
-BEGIN;
 
 ALTER TABLE attempt_events RENAME TO attempt_events_old;
 
@@ -18,6 +16,3 @@ CREATE TABLE IF NOT EXISTS attempt_events(
 DROP TABLE attempt_events_old;
 
 CREATE INDEX IF NOT EXISTS idx_attempt_events_attempt ON attempt_events(attempt_id);
-
-COMMIT;
-PRAGMA foreign_keys = ON;
