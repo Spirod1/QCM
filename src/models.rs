@@ -19,6 +19,14 @@ impl Role {
     }
 }
 
+pub fn get_visible_tabs(role: &Role) -> Vec<String> {
+    match role {
+        Role::Student => vec!["exams".into(), "training".into()],
+        Role::Grader => vec!["exams".into(), "training".into(), "grading".into()],
+        Role::Admin => vec!["exams".into(), "training".into(), "admin".into(), "alerts".into(), "users".into()],
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AuthContext {
     pub user_id: i64,
@@ -32,7 +40,7 @@ pub struct AuthContext {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct LoginRequest {
-    pub username: String,
+    pub identifier: String,
     pub password: String,
 }
 
@@ -81,10 +89,23 @@ pub struct OkResponse {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct SetupStatus {
+    pub needs_setup: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SetupAdminRequest {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct MeResponse {
     pub username: String,
     pub role: String,
     pub user_storage_ns: String,
+    pub visible_tabs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -319,6 +340,7 @@ pub struct EventResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct SealRequest {
     pub attempt_id: String,
     pub client_seq: u64,

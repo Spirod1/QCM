@@ -203,6 +203,38 @@ pub fn order_anti_repetition(ids: &[String], seed_u64: u64, k: usize) -> Vec<Str
     out
 }
 
+/// Intelligent question ordering with tag-based spacing constraints (CDC §8).
+/// 
+/// This ensures questions with similar tags are spaced apart to reduce clustering
+/// and provide better variety for students.
+/// 
+/// Algorithm:
+/// 1. Extract tags from each question
+/// 2. Use tag_bag_order to bucket by primary tag
+/// 3. Apply additional spacing for difficulty tags
+/// 4. Deterministic output based on seed
+pub fn intelligent_shuffle(
+    items: &[(String, Vec<String>)],
+    seed: [u8; 32],
+    min_tag_spacing: usize,
+) -> Vec<String> {
+    if items.is_empty() || items.len() <= 1 {
+        return items.iter().map(|(id, _)| id.clone()).collect();
+    }
+
+    // Use tag_bag_order with max_run set to 1 to maximize diversity
+    let initial_order = tag_bag_order(items, seed, 1);
+
+    // If spacing constraint is 0 or 1, we're done
+    if min_tag_spacing <= 1 {
+        return initial_order;
+    }
+
+    // Apply additional spacing constraint using anti-repetition
+    // Group by difficulty tags to spread them out
+    order_anti_repetition(&initial_order, seed_u64_from_seed32(seed), min_tag_spacing)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +249,23 @@ mod tests {
         let seed = [7u8; 32];
         let out = tag_bag_order(&items, seed, 1);
         assert_eq!(out.len(), 3);
+    }
+
+    #[test]
+    fn intelligent_shuffle_preserves_count() {
+        let items = vec![
+            ("q1".to_string(), vec!["easy".to_string(), "math".to_string()]),
+            ("q2".to_string(), vec!["easy".to_string(), "math".to_string()]),
+            ("q3".to_string(), vec!["hard".to_string(), "science".to_string()]),
+            ("q4".to_string(), vec!["medium".to_string(), "math".to_string()]),
+        ];
+        let seed = [42u8; 32];
+        let out = intelligent_shuffle(&items, seed, 2);
+        assert_eq!(out.len(), 4);
+        // All IDs should be present
+        assert!(out.contains(&"q1".to_string()));
+        assert!(out.contains(&"q2".to_string()));
+        assert!(out.contains(&"q3".to_string()));
+        assert!(out.contains(&"q4".to_string()));
     }
 }

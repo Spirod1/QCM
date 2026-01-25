@@ -1,4 +1,5 @@
 use std::env;
+use std::process::Command;
 
 fn main() {
     // Silence `unexpected cfg` warnings on stable.
@@ -19,6 +20,7 @@ fn main() {
         .file("native/src/base64_32.c")
         .file("native/src/ct_eq.c")
         .file("native/src/expk.c")
+        .file("native/src/cpuid_detect.c")
         .opt_level(3)
         .warnings(true);
 
@@ -29,6 +31,47 @@ fn main() {
     if native_asm {
         b.define("QCM_NATIVE_ASM", None);
         println!("cargo:rustc-cfg=qcm_native_asm_enabled");
+        
+        // Assemble the NASM files
+        let out_dir = env::var("OUT_DIR").unwrap();
+        
+        // Check if NASM is available
+        if Command::new("nasm").arg("-v").output().is_ok() {
+            // Assemble simd_ct_eq_32.asm
+            let status = Command::new("nasm")
+                .args(&[
+                    "-f", "elf64",
+                    "-o", &format!("{}/simd_ct_eq_32.o", out_dir),
+                    "native/src/simd_ct_eq_32.asm",
+                ])
+                .status()
+                .expect("Failed to run NASM");
+            
+            if !status.success() {
+                panic!("NASM failed to assemble simd_ct_eq_32.asm");
+            }
+            
+            // Assemble simd_base64.asm
+            let status = Command::new("nasm")
+                .args(&[
+                    "-f", "elf64",
+                    "-o", &format!("{}/simd_base64.o", out_dir),
+                    "native/src/simd_base64.asm",
+                ])
+                .status()
+                .expect("Failed to run NASM");
+            
+            if !status.success() {
+                panic!("NASM failed to assemble simd_base64.asm");
+            }
+            
+            // Link the assembled objects
+            println!("cargo:rustc-link-search=native={}", out_dir);
+            b.object(format!("{}/simd_ct_eq_32.o", out_dir));
+            b.object(format!("{}/simd_base64.o", out_dir));
+        } else {
+            eprintln!("Warning: NASM not found, skipping assembly compilation");
+        }
     }
 
     // Propagate for Rust-side logs.
@@ -41,4 +84,7 @@ fn main() {
     println!("cargo:rerun-if-changed=native/src/base64_32.c");
     println!("cargo:rerun-if-changed=native/src/ct_eq.c");
     println!("cargo:rerun-if-changed=native/src/expk.c");
+    println!("cargo:rerun-if-changed=native/src/cpuid_detect.c");
+    println!("cargo:rerun-if-changed=native/src/simd_ct_eq_32.asm");
+    println!("cargo:rerun-if-changed=native/src/simd_base64.asm");
 }
