@@ -221,6 +221,128 @@ UI minimal “Correcteur” :
 
 ---
 
+## Cohorts et provisioning
+
+- **Créer un cohort**: `POST /admin/cohorts` avec `{name: "..."}`
+- **Lister cohorts**: `GET /admin/cohorts`
+- **Membres du cohort**: `GET /admin/cohorts/:cohort_id/members`
+- **Import CSV membres**: `POST /admin/cohorts/:cohort_id/import_csv`
+  - Format: `username` (première colonne)
+  - Modes: `create_only` ou `upsert`
+  - Génère des mots de passe temporaires pour nouveaux comptes
+- **Désactiver utilisateur**: `POST /admin/users/:user_id/disable` avec `{disabled: true|false}`
+  - Kick immédiat des sessions actives
+
+---
+
+## Accommodations (CDC §28)
+
+Le système d'accommodations permet de définir des aménagements pour les utilisateurs (étudiants avec besoins spéciaux).
+
+### Configuration par utilisateur
+
+- **Définir accommodations**: `PUT /admin/users/:user_id/accommodations`
+- **Consulter accommodations**: `GET /admin/users/:user_id/accommodations`
+
+### Paramètres disponibles
+
+```json
+{
+  "time_multiplier_x100": 150,  // 150 = 1.5x temps (tiers-temps)
+  "extra_time_ms": 0,            // Temps supplémentaire fixe (ms)
+  "large_font": false,           // Police agrandie
+  "high_contrast": true,         // Contraste élevé
+  "screen_reader_optimized": false,
+  "notes": "Dyslexie diagnostiquée"
+}
+```
+
+### Validation
+- `time_multiplier_x100`: entre 50 (0.5x) et 400 (4.0x)
+- `extra_time_ms`: entre 0 et 7200000 (2 heures max)
+- `notes`: max 1000 caractères
+
+---
+
+## Randomisation intelligente (CDC §8)
+
+Le système de randomisation avancée évite le clustering de questions similaires :
+
+### Configuration (`config/config.toml`)
+
+```toml
+[exam]
+randomize_questions_default = true
+max_run_per_tag = 2
+intelligent_spacing = true  # Active la randomisation intelligente
+min_tag_spacing = 3         # Espace minimum entre questions de même tag
+```
+
+### Algorithme
+1. Extraction des tags de chaque question
+2. Bucketing par tag principal (premier tag)
+3. Shuffle déterministe par bucket (basé sur seed)
+4. Application d'un espacement minimum (anti-répétition)
+5. Output déterministe basé sur `attempt_seed`
+
+### Avantages
+- Évite les séquences de questions du même thème
+- Meilleure distribution de la difficulté
+- Déterminisme total (même ordre pour même seed)
+- Compatible avec tous les modes de shuffle existants
+
+---
+
+## Détection mobile et blocage (CDC §28)
+
+Le mode EXAM bloque automatiquement les appareils mobiles et petits écrans :
+
+### Critères de détection
+- User-Agent (Android, iPhone, iPad, etc.)
+- Largeur d'écran < 768px
+
+### Comportement
+- **Mode EXAM**: blocage total avec message explicatif
+- **Mode TRAINING**: pas de blocage (compatible mobile)
+
+### Message affiché
+```
+Appareil non supporté
+
+Les examens doivent être passés sur un ordinateur 
+avec un écran d'au moins 768px de large.
+
+Votre appareil : largeur d'écran = 375px
+
+[Réessayer] [Retour]
+```
+
+---
+
+## CI Fuzzing (CDC §39)
+
+Le fuzzing continu est intégré via GitHub Actions :
+
+### Workflow `.github/workflows/fuzz.yml`
+- Exécution quotidienne (3h du matin UTC)
+- Déclenchement manuel possible
+- Time-boxed à 5 minutes
+- Archive les crashs (rétention 30 jours)
+- Notification en cas d'échec
+
+### Targets de fuzzing
+- `expk_extract` : validation du déchiffrement de packs
+- Autres targets possibles : JSON import, CSV parsing
+
+### Commande locale
+
+```bash
+cd tools/fuzz
+cargo +nightly fuzz run expk_extract -- -max_total_time=300
+```
+
+---
+
 ## Tests
 
 ### 1) Sécurité headers (CSP, etc.)
