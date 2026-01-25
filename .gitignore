@@ -1,3 +1,14 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Native build artifacts
+native/**/*.o
+native/**/*.a
+native/tests/test_simd
+
+# IDEs
 /target/
 *.swp
 *.swo

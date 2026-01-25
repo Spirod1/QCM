@@ -802,6 +802,9 @@ version = "0.3.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9fa08315bb612088cc391249efdc3bc77536f16c91f6cf495e6fbe85b20a4a81"
 dependencies = [
+ "futures-core",
+ "futures-sink",
+ "futures-task",
  "futures-channel",
  "futures-core",
  "futures-io",
@@ -831,6 +834,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "libc",
+ "wasi",
  "js-sys",
  "libc",
  "wasi",
@@ -1662,6 +1667,10 @@ dependencies = [
  "dashmap",
  "data-encoding",
  "ed25519-dalek",
+ "getrandom 0.2.17",
+ "hkdf",
+ "mime_guess",
+ "qrcode",
  "flate2",
  "getrandom 0.2.17",
  "hkdf",
@@ -1680,6 +1689,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
+ "thiserror",
  "thiserror 1.0.69",
  "time",
  "tokio",
@@ -2268,6 +2278,7 @@ version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
 dependencies = [
+ "thiserror-impl",
  "thiserror-impl 1.0.69",
 ]
 
@@ -2611,6 +2622,7 @@ dependencies = [
  "log",
  "rand 0.8.5",
  "sha1",
+ "thiserror",
  "thiserror 1.0.69",
  "url",
  "utf-8",

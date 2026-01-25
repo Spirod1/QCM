@@ -22,6 +22,34 @@ int qcm_b64_std_decode_32(const char* in, size_t in_len, uint8_t out32[32]);
 int qcm_ct_eq_32(const uint8_t* a, const uint8_t* b);
 
 // =====================
+// CPU feature detection
+// =====================
+#include <stdbool.h>
+
+// Detect CPU SIMD features (called automatically, but can be called explicitly)
+void qcm_detect_cpu_features(void);
+
+// Check for AVX2 support
+bool qcm_cpu_has_avx2(void);
+
+// Check for AVX-512 support (F, VL, BW extensions)
+bool qcm_cpu_has_avx512(void);
+
+// =====================
+// ASM implementations (when available)
+// =====================
+#ifdef QCM_NATIVE_ASM
+// AVX2 implementation of constant-time 32-byte comparison
+int qcm_ct_eq_32_avx2(const uint8_t* a, const uint8_t* b);
+
+// AVX-512 implementation of constant-time 32-byte comparison
+int qcm_ct_eq_32_avx512(const uint8_t* a, const uint8_t* b);
+
+// AVX2 implementation of Base64 decode (32 bytes output)
+int qcm_b64_decode_32_avx2(const char* in, size_t in_len, uint8_t out32[32]);
+#endif
+
+// =====================
 // EXPK v1 parsing / extraction (no allocations)
 // Return codes for qcm_expk_extract_block.
 #define QCM_EXPK_OK 0
