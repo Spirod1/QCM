@@ -24,6 +24,8 @@ mod pack;
 mod randomize;
 mod training;
 mod util;
+mod srs;
+mod accommodations;
 
 use anyhow::{Context, Result};
 use axum::routing::{get, post};
@@ -275,8 +277,17 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(training::router())
         .merge(exam_schedule::router())
         .merge(admin_alerts::router())
+        .merge(srs::router())
         .merge(
             admin::router()
+                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::csrf_check,
+                )),
+        )
+        .merge(
+            accommodations::router()
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),
