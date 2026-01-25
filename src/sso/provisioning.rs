@@ -67,9 +67,12 @@ pub fn provision_user_simple(
         rand_core::OsRng.fill_bytes(&mut pw_bytes);
         let random_password = b64url_encode(&pw_bytes);
         
-        // Hash the random password
-        let pw_hash = argon2::Argon2::default()
-            .hash_password(&random_password.as_bytes(), &argon2::password_hash::SaltString::generate(&mut rand_core::OsRng))
+        // Hash the random password using argon2
+        use argon2::password_hash::{PasswordHasher, SaltString};
+        let salt = SaltString::generate(&mut rand_core::OsRng);
+        let argon = argon2::Argon2::default();
+        let pw_hash = argon
+            .hash_password(random_password.as_bytes(), &salt)
             .map_err(|e| AppError::new(
                 axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                 "hash_error",

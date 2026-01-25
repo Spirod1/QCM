@@ -4,7 +4,7 @@ use crate::state::AppState;
 use crate::sso::config::CasConfig;
 use crate::util::now_ms;
 use axum::extract::{State, Path, Query};
-use axum::response::{Response, Redirect};
+use axum::response::{Response, Redirect, IntoResponse};
 use axum::http::{StatusCode, HeaderMap, header};
 use serde::Deserialize;
 use rusqlite::params;
@@ -109,12 +109,10 @@ pub async fn cas_callback(
         state.cfg.security.session_ttl_minutes * 60
     );
     
-    Ok(Response::builder()
-        .status(StatusCode::FOUND)
-        .header(header::SET_COOKIE, cookie)
-        .header(header::LOCATION, "/")
-        .body(axum::body::Body::empty())
-        .unwrap())
+    Ok((
+        [(header::SET_COOKIE, cookie), (header::LOCATION, "/".to_string())],
+        StatusCode::FOUND,
+    ).into_response())
 }
 
 /// GET /sso/cas/:provider_id/logout - CAS logout

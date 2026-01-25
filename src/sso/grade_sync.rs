@@ -4,7 +4,7 @@ use crate::state::AppState;
 use crate::models::AuthContext;
 use crate::util::now_ms;
 use axum::extract::{State, Path, Query, Extension};
-use axum::response::Response;
+use axum::response::{Response, IntoResponse};
 use axum::http::{StatusCode, header};
 use axum::Json;
 use rusqlite::params;
@@ -157,12 +157,13 @@ pub async fn export_grades(
                 ));
             }
             
-            Ok(Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/csv")
-                .header(header::CONTENT_DISPOSITION, format!("attachment; filename=\"grades_{}.csv\"", exam_version_id))
-                .body(axum::body::Body::from(csv_output))
-                .unwrap())
+            Ok((
+                [
+                    (header::CONTENT_TYPE, "text/csv".to_string()),
+                    (header::CONTENT_DISPOSITION, format!("attachment; filename=\"grades_{}.csv\"", exam_version_id))
+                ],
+                csv_output,
+            ).into_response())
         }
         "xml" => {
             let mut xml_output = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<grades>\n");
@@ -181,12 +182,13 @@ pub async fn export_grades(
             }
             xml_output.push_str("</grades>");
             
-            Ok(Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/xml")
-                .header(header::CONTENT_DISPOSITION, format!("attachment; filename=\"grades_{}.xml\"", exam_version_id))
-                .body(axum::body::Body::from(xml_output))
-                .unwrap())
+            Ok((
+                [
+                    (header::CONTENT_TYPE, "application/xml".to_string()),
+                    (header::CONTENT_DISPOSITION, format!("attachment; filename=\"grades_{}.xml\"", exam_version_id))
+                ],
+                xml_output,
+            ).into_response())
         }
         _ => Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_format", "Invalid format")),
     }
