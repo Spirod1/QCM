@@ -378,9 +378,10 @@ pub async fn get_me(
         .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "not_authenticated", "Authentication required."))?;
 
     Ok(Json(MeResponse {
-        username: ctx.username,
+        username: ctx.username.clone(),
         role: ctx.role.as_str().to_string(),
         user_storage_ns: ctx.user_storage_ns,
+        visible_tabs: crate::models::get_visible_tabs(&ctx.role),
     }))
 }
 

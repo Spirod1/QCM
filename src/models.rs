@@ -19,6 +19,14 @@ impl Role {
     }
 }
 
+pub fn get_visible_tabs(role: &Role) -> Vec<String> {
+    match role {
+        Role::Student => vec!["exams".into(), "training".into()],
+        Role::Grader => vec!["exams".into(), "training".into(), "grading".into()],
+        Role::Admin => vec!["exams".into(), "training".into(), "admin".into(), "alerts".into(), "users".into()],
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AuthContext {
     pub user_id: i64,
@@ -97,6 +105,7 @@ pub struct MeResponse {
     pub username: String,
     pub role: String,
     pub user_storage_ns: String,
+    pub visible_tabs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

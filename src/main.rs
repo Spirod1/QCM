@@ -8,6 +8,7 @@ mod db;
 mod error;
 mod exam;
 mod exam_state;
+mod exam_schedule;
 mod autosave_queue;
 mod grader;
 mod middleware;
@@ -271,6 +272,7 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(access_links::router())
         .merge(exam::router())
         .merge(training::router())
+        .merge(exam_schedule::router())
         .merge(
             admin::router()
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
