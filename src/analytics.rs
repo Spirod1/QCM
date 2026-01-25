@@ -937,7 +937,7 @@ fn check_answer_correctness(
                         let accepted_answers: Vec<String> = correct_blank
                             .get("accepted_answers")
                             .and_then(|v| v.as_array())
-                            .map(|arr| arr.iter().filter_map(|x| x.as_str()).map(|s| s.to_string())).collect())
+                            .map(|arr| arr.iter().filter_map(|x| x.as_str()).map(|s| s.to_string()).collect())
                             .unwrap_or_else(Vec::new);
                         let case_sensitive = correct_blank.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
                         

@@ -24,6 +24,7 @@ mod models;
 mod mfa;
 mod ops;
 mod pack;
+mod qrcode;
 mod randomize;
 mod training;
 mod util;

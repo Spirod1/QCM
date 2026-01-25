@@ -656,3 +656,45 @@ fn extract_hint(headers: &HeaderMap) -> Option<AccessHint> {
     }
     None
 }
+
+/// Get QR code SVG for an access link
+pub async fn get_access_link_qr(
+    State(state): State<crate::state::AppState>,
+    Path(link_id): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    
+    // Get the access link token
+    let row: Result<(String, String), rusqlite::Error> = conn.query_row(
+        "SELECT exam_version_id, code FROM exam_access_links WHERE link_id=?1 AND active=1",
+        params![link_id],
+        |r| Ok((r.get(0)?, r.get(1)?))
+    );
+    
+    let (_, code) = row.map_err(|_| AppError::new(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "Access link not found or inactive."
+    ))?;
+    
+    // Generate URL using the code
+    let url = format!("{}/code/{}", state.cfg.base_origin(), code);
+    
+    // Generate QR code as SVG
+    let svg = crate::qrcode::generate_qr_svg(&url, 300).map_err(|e| {
+        internal_err(format!("QR code generation failed: {}", e))
+    })?;
+    
+    // Return as SVG response
+    Ok((
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "image/svg+xml",
+        ), (
+            axum::http::header::CACHE_CONTROL,
+            "no-cache, no-store, must-revalidate",
+        )],
+        svg
+    ))
+}
