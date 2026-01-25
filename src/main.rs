@@ -29,6 +29,7 @@ mod util;
 mod srs;
 mod accommodations;
 mod sso;
+mod runs;
 
 use anyhow::{Context, Result};
 use axum::routing::{get, post};
@@ -254,6 +255,12 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
 
     // Step24e: heartbeat idempotency RAM-cache GC (TTL 30s).
     crate::state::spawn_heartbeat_idem_gc(state.clone());
+    
+    // Start exam runs scheduler (auto-open/auto-close)
+    let scheduler_state = state.clone();
+    tokio::spawn(async move {
+        runs::start_run_scheduler(scheduler_state).await;
+    });
 
     // Step27: Start alerting system
     if let Some(alert_cfg) = &state.cfg.alerting {
@@ -301,6 +308,13 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(admin_alerts::router())
         .merge(srs::router())
         .merge(sso::router())
+        .merge(
+            runs::router()
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::csrf_check,
+                ))
+        )
         .merge(
             media::router()
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_grader))
