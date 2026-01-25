@@ -1,0 +1,13 @@
+/target/
+/db/*.db
+/db/*.db-wal
+/db/*.db-shm
+/data/uploads/
+/certs/*.pem
+/certs/*.key
+/bin/*.exe
+/.env
+*.swp
+*.swo
+*~
+.DS_Store

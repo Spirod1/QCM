@@ -1,1 +1,0 @@
-for<'a> fn(&'a Pool<SqliteConnectionManager>) -> Result<PooledConnection<SqliteConnectionManager>, anyhow::Error> {conn}
