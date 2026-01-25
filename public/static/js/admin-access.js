@@ -185,32 +185,40 @@ const AccessManager = {
                     <p style="margin-top: 16px; font-size: 14px; color: #666;">
                         Scannez ce code QR pour accéder à l'examen
                     </p>
-                    <button class="btn btn-sm btn-primary" style="margin-top: 12px;" onclick="AccessManager.downloadQR('${linkId}')">
-                        📥 Télécharger
-                    </button>
+                    <div style="margin-top: 16px; display: flex; gap: 8px; justify-content: center;">
+                        <button class="btn btn-sm btn-primary" onclick="AccessManager.downloadQR('${linkId}', 'png')">
+                            📥 Télécharger PNG
+                        </button>
+                        <button class="btn btn-sm btn-secondary" onclick="AccessManager.downloadQR('${linkId}', 'svg')">
+                            📥 Télécharger SVG
+                        </button>
+                    </div>
                 </div>
             </div>
         `;
         document.body.appendChild(modal);
     },
     
-    async downloadQR(linkId) {
-        const resp = await fetch(`/admin/access_link/${linkId}/qr`);
-        if (!resp.ok) return;
+    async downloadQR(linkId, format = 'svg') {
+        const formatParam = format === 'png' ? '?format=png' : '';
+        const resp = await fetch(`/admin/access_link/${linkId}/qr${formatParam}`);
+        if (!resp.ok) {
+            showToast('❌ Erreur lors du téléchargement');
+            return;
+        }
         
-        const svg = await resp.text();
-        const blob = new Blob([svg], { type: 'image/svg+xml' });
+        const blob = await resp.blob();
         const url = URL.createObjectURL(blob);
         
         const a = document.createElement('a');
         a.href = url;
-        a.download = `qr-code-${linkId}.svg`;
+        a.download = `qr-code-${linkId}.${format}`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         
-        showToast('✅ QR code téléchargé');
+        showToast(`✅ QR code ${format.toUpperCase()} téléchargé`);
     },
     
     async revokeLink(linkId) {

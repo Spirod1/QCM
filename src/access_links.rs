@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect},
     routing::{get, post},
@@ -658,9 +658,15 @@ fn extract_hint(headers: &HeaderMap) -> Option<AccessHint> {
 }
 
 /// Get QR code SVG for an access link
+#[derive(Debug, Deserialize)]
+pub struct QrCodeParams {
+    format: Option<String>, // "png" or "svg", default "svg"
+}
+
 pub async fn get_access_link_qr(
     State(state): State<crate::state::AppState>,
     Path(link_id): Path<String>,
+    Query(params): Query<QrCodeParams>,
 ) -> Result<impl IntoResponse, AppError> {
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
     
@@ -680,21 +686,47 @@ pub async fn get_access_link_qr(
     // Generate URL using the code
     let url = format!("{}/code/{}", state.cfg.base_origin(), code);
     
-    // Generate QR code as SVG
-    let svg = crate::qrcode::generate_qr_svg(&url, 300).map_err(|e| {
-        internal_err(format!("QR code generation failed: {}", e))
-    })?;
+    // Determine format (default to SVG for backward compatibility)
+    let format = params.format.as_deref().unwrap_or("svg");
     
-    // Return as SVG response
-    Ok((
-        StatusCode::OK,
-        [(
-            axum::http::header::CONTENT_TYPE,
-            "image/svg+xml",
-        ), (
-            axum::http::header::CACHE_CONTROL,
-            "no-cache, no-store, must-revalidate",
-        )],
-        svg
-    ))
+    match format {
+        "png" => {
+            // Generate QR code as PNG
+            let png_data = crate::qrcode::generate_qr_png(&url, 300).map_err(|e| {
+                internal_err(format!("QR code generation failed: {}", e))
+            })?;
+            
+            // Return as PNG response
+            Ok((
+                StatusCode::OK,
+                [(
+                    axum::http::header::CONTENT_TYPE,
+                    "image/png",
+                ), (
+                    axum::http::header::CACHE_CONTROL,
+                    "no-cache, no-store, must-revalidate",
+                )],
+                png_data
+            ))
+        }
+        _ => {
+            // Default to SVG
+            let svg = crate::qrcode::generate_qr_svg(&url, 300).map_err(|e| {
+                internal_err(format!("QR code generation failed: {}", e))
+            })?;
+            
+            // Return as SVG response
+            Ok((
+                StatusCode::OK,
+                [(
+                    axum::http::header::CONTENT_TYPE,
+                    "image/svg+xml",
+                ), (
+                    axum::http::header::CACHE_CONTROL,
+                    "no-cache, no-store, must-revalidate",
+                )],
+                svg.into_bytes()
+            ))
+        }
+    }
 }
