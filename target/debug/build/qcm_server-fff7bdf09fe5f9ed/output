@@ -1,7 +1,5 @@
 cargo::rustc-check-cfg=cfg(qcm_native_c_enabled)
 cargo::rustc-check-cfg=cfg(qcm_native_asm_enabled)
-cargo:rustc-cfg=qcm_native_asm_enabled
-cargo:rustc-link-search=native=/home/runner/work/QCM/QCM/target/debug/build/qcm_server-fff7bdf09fe5f9ed/out
 cargo:rustc-cfg=qcm_native_c_enabled
 OUT_DIR = Some(/home/runner/work/QCM/QCM/target/debug/build/qcm_server-fff7bdf09fe5f9ed/out)
 TARGET = Some(x86_64-unknown-linux-gnu)

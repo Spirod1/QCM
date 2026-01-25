@@ -86,18 +86,30 @@ const QcmPreview = {
                 <div class="question-stem">${this.escapeHtml(question.stem)}</div>
                 <div class="question-choices">
                     ${question.choices.map(choice => `
-                        <label class="choice">
+                        <label class="choice ${choice.is_correct ? 'preview-correct' : ''}">
                             <input type="${question.qtype === 'MCQ' ? 'checkbox' : 'radio'}" 
-                                   name="preview-choice" value="${choice.id}">
-                            <span class="choice-label">${this.escapeHtml(choice.label)}</span>
+                                   name="preview-choice" value="${choice.id}"
+                                   ${choice.is_correct ? 'checked' : ''} disabled>
+                            <span class="choice-label">
+                                ${choice.is_correct ? '✓ ' : ''}${this.escapeHtml(choice.label)}
+                            </span>
                         </label>
                     `).join('')}
                 </div>
-                ${question.tags && question.tags.length ? `
-                    <div class="question-tags">
-                        Tags: ${question.tags.map(t => `<span class="tag">${this.escapeHtml(t)}</span>`).join('')}
+                ${question.explanation ? `
+                    <div class="preview-explanation">
+                        <strong>📖 Explication :</strong><br>
+                        ${this.escapeHtml(question.explanation)}
                     </div>
                 ` : ''}
+                ${question.tags && question.tags.length ? `
+                    <div class="question-tags">
+                        <strong>Tags :</strong> ${question.tags.map(t => `<span class="tag">${this.escapeHtml(t)}</span>`).join('')}
+                    </div>
+                ` : ''}
+                <div class="question-metadata">
+                    <small>Type: ${question.qtype} | Poids: ${question.weight_milli / 1000} points</small>
+                </div>
             </div>
         `;
     },
