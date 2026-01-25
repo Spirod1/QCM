@@ -29,14 +29,15 @@ fn main() {
     b.flag_if_supported("/std:c11");
 
     if native_asm {
-        b.define("QCM_NATIVE_ASM", None);
-        println!("cargo:rustc-cfg=qcm_native_asm_enabled");
-        
         // Assemble the NASM files
         let out_dir = env::var("OUT_DIR").unwrap();
         
         // Check if NASM is available
         if Command::new("nasm").arg("-v").output().is_ok() {
+            // Only define QCM_NATIVE_ASM if NASM is available
+            b.define("QCM_NATIVE_ASM", None);
+            println!("cargo:rustc-cfg=qcm_native_asm_enabled");
+            
             // Assemble simd_ct_eq_32.asm
             let status = Command::new("nasm")
                 .args(&[
@@ -70,7 +71,7 @@ fn main() {
             b.object(format!("{}/simd_ct_eq_32.o", out_dir));
             b.object(format!("{}/simd_base64.o", out_dir));
         } else {
-            eprintln!("Warning: NASM not found, skipping assembly compilation");
+            eprintln!("Warning: NASM not found, disabling assembly optimizations");
         }
     }
 

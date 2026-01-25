@@ -1,1 +1,1 @@
-Warning: NASM not found, skipping assembly compilation
+Warning: NASM not found, disabling assembly optimizations
