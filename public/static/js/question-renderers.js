@@ -124,6 +124,15 @@ const MCQRenderer = {
 // True/False Renderer
 const TFRenderer = {
     render(question, container, options) {
+        // Validate TF questions have exactly 2 choices
+        if (!question.choices || question.choices.length !== 2) {
+            container.innerHTML = `
+                <div class="question-stem">${escapeHtml(question.stem)}</div>
+                <div class="error">Question Vrai/Faux mal formée : doit avoir exactement 2 choix</div>
+            `;
+            return;
+        }
+        
         container.innerHTML = `
             <div class="question-stem">${escapeHtml(question.stem)}</div>
             <div class="tf-options">
@@ -293,8 +302,23 @@ const ShortAnswerRenderer = {
 // Matching Renderer
 const MatchingRenderer = {
     render(question, container, options) {
-        const leftItems = question.left_items || question.choices?.slice(0, Math.floor(question.choices.length / 2)) || [];
-        const rightItems = question.right_items || question.choices?.slice(Math.floor(question.choices.length / 2)) || [];
+        // Use explicit left_items and right_items if provided, otherwise split choices
+        let leftItems, rightItems;
+        if (question.left_items && question.right_items) {
+            leftItems = question.left_items;
+            rightItems = question.right_items;
+        } else if (question.choices && question.choices.length >= 2) {
+            // Split choices evenly, handling odd numbers by giving extra to right side
+            const midPoint = Math.floor(question.choices.length / 2);
+            leftItems = question.choices.slice(0, midPoint);
+            rightItems = question.choices.slice(midPoint);
+        } else {
+            container.innerHTML = `
+                <div class="question-stem">${escapeHtml(question.stem)}</div>
+                <div class="error">Question d'appariement mal formée : besoin d'au moins 2 choix</div>
+            `;
+            return;
+        }
         
         container.innerHTML = `
             <div class="question-stem">${escapeHtml(question.stem)}</div>

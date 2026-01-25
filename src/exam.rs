@@ -3007,6 +3007,11 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
                 .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
                 .unwrap_or_else(|| Vec::new());
             
+            // Validate student answer has correct length
+            if student_ids.len() != correct_ids.len() {
+                return Ok(0);
+            }
+            
             // Count correct positions
             let correct_positions = correct_ids.iter()
                 .zip(student_ids.iter())
@@ -3121,9 +3126,9 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
             
             let is_correct = match tolerance_type {
                 "Percentage" => {
-                    // Avoid division by zero: if correct_value is 0, use absolute tolerance
+                    // Avoid division by zero: if correct_value is near 0, convert percentage to absolute
                     if correct_value.abs() < 1e-10 {
-                        (student_value - correct_value).abs() <= tolerance
+                        (student_value - correct_value).abs() <= (tolerance / 100.0)
                     } else {
                         (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0)
                     }
