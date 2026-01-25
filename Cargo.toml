@@ -49,6 +49,12 @@ urlencoding = "2"
 qrcode = "0.14"
 
 # SSO dependencies
+quick-xml = "0.31"
+openssl = "0.10"
+flate2 = "1.0"
+reqwest = { version = "0.11", features = ["json"] }
+jsonwebtoken = "9"
+ldap3 = "0.11"
 openssl = "0.10"
 quick-xml = "0.31"
 flate2 = "1.0"

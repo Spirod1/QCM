@@ -274,6 +274,7 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         // feature routers
         .merge(mfa::router())
         .merge(access_links::router())
+        .merge(sso::router())
         .merge(exam::router())
         .merge(training::router())
         .merge(exam_schedule::router())
