@@ -100,8 +100,6 @@ simd_xor_avx2 PROC
     cmp r8, 32
     jl .xor_scalar
     
-    push rbx
-    
 .xor_avx2_loop:
     cmp r8, 32
     jl .xor_remainder
@@ -130,7 +128,6 @@ simd_xor_avx2 PROC
 
 .xor_done:
     vzeroupper
-    pop rbx
     ret
 
 .xor_scalar:
@@ -154,7 +151,8 @@ simd_xor_avx2 ENDP
 ; Constant-time comparison (no early exit) for crypto
 ; Arguments: rcx = s1, rdx = s2, r8 = n
 simd_constant_time_compare PROC
-    xor eax, eax         ; result accumulator
+    push rbx                 ; Save rbx (callee-saved)
+    xor eax, eax             ; result accumulator
     test r8, r8
     jz .ct_done
     
@@ -169,6 +167,7 @@ simd_constant_time_compare PROC
 
 .ct_done:
     ; Return 0 if equal, non-zero otherwise
+    pop rbx                  ; Restore rbx
     ret
 simd_constant_time_compare ENDP
 
