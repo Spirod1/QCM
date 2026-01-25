@@ -3,14 +3,14 @@
 //! Uses native ASM/C implementations via FFI for maximum security.
 //! Prevents timing attacks on cryptographic operations.
 
-#[cfg(target_arch = "x86_64")]
+// ASM functions (only available on x86_64 with NASM)
+#[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
 extern "C" {
     fn simd_ct_cmp_token_64(a: *const u8, b: *const u8, len: usize) -> i32;
-    fn ct_compare_32(a: *const u8, b: *const u8) -> i32;
-    fn ct_compare_bytes(a: *const u8, b: *const u8, len: usize) -> i32;
 }
 
-#[cfg(not(target_arch = "x86_64"))]
+// C functions (always available when native_c feature is enabled)
+#[cfg(qcm_native_c_enabled)]
 extern "C" {
     fn ct_compare_32(a: *const u8, b: *const u8) -> i32;
     fn ct_compare_bytes(a: *const u8, b: *const u8, len: usize) -> i32;
@@ -25,7 +25,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
         return false;
     }
     
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
     {
         if std::arch::is_x86_feature_detected!("avx2") && a.len() <= 64 {
             unsafe {
@@ -34,17 +34,43 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
         }
     }
     
-    // Fallback to C implementation
-    unsafe {
-        ct_compare_bytes(a.as_ptr(), b.as_ptr(), a.len()) == 1
+    // Fallback to C implementation or pure Rust
+    #[cfg(qcm_native_c_enabled)]
+    {
+        unsafe {
+            return ct_compare_bytes(a.as_ptr(), b.as_ptr(), a.len()) == 1;
+        }
+    }
+    
+    #[cfg(not(qcm_native_c_enabled))]
+    {
+        // Pure Rust fallback
+        let mut diff: u8 = 0;
+        for i in 0..a.len() {
+            diff |= a[i] ^ b[i];
+        }
+        return diff == 0;
     }
 }
 
 /// Constant-time comparison for 32-byte values (session tokens, CSRF tokens)
 #[inline(never)]
 pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    unsafe {
-        ct_compare_32(a.as_ptr(), b.as_ptr()) == 1
+    #[cfg(qcm_native_c_enabled)]
+    {
+        unsafe {
+            return ct_compare_32(a.as_ptr(), b.as_ptr()) == 1;
+        }
+    }
+    
+    #[cfg(not(qcm_native_c_enabled))]
+    {
+        // Pure Rust fallback
+        let mut diff: u8 = 0;
+        for i in 0..32 {
+            diff |= a[i] ^ b[i];
+        }
+        return diff == 0;
     }
 }
 

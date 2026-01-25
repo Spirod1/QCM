@@ -5,11 +5,12 @@
 
 use std::ptr;
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
 extern "C" {
     fn simd_secure_zero(ptr: *mut u8, len: usize);
 }
 
+#[cfg(qcm_native_c_enabled)]
 extern "C" {
     fn secure_zero_c(ptr: *mut u8, len: usize);
 }
@@ -22,7 +23,7 @@ pub fn secure_zero(data: &mut [u8]) {
         return;
     }
     
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
     {
         if std::arch::is_x86_feature_detected!("avx2") {
             unsafe {
@@ -33,8 +34,23 @@ pub fn secure_zero(data: &mut [u8]) {
     }
     
     // Fallback: C implementation with volatile writes
-    unsafe {
-        secure_zero_c(data.as_mut_ptr(), data.len());
+    #[cfg(qcm_native_c_enabled)]
+    {
+        unsafe {
+            secure_zero_c(data.as_mut_ptr(), data.len());
+        }
+        return;
+    }
+    
+    // Pure Rust fallback
+    #[cfg(not(qcm_native_c_enabled))]
+    {
+        unsafe {
+            for i in 0..data.len() {
+                ptr::write_volatile(data.as_mut_ptr().add(i), 0);
+            }
+            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        }
     }
 }
 
