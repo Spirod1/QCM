@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Apple-Grade Interface Demo</title>
+  
+  <!-- Apple Design System CSS -->
+  <link rel="stylesheet" href="/static/css/apple-design-system.css">
+  <link rel="stylesheet" href="/static/css/apple-components.css">
+  <link rel="stylesheet" href="/static/css/apple-layouts.css">
+  <link rel="stylesheet" href="/static/css/apple-animations.css">
+  <link rel="stylesheet" href="/static/css/error-toast.css">
+  <link rel="stylesheet" href="/static/css/media-upload.css">
+  <link rel="stylesheet" href="/static/css/dark-mode.css">
+  
+  <style>
+    body {
+      padding: 0;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <!-- App Header -->
+  <div class="app-header">
+    <div class="app-header-content">
+      <div class="app-logo">
+        <span style="font-size: 32px;">📝</span>
+        <span>QCM Platform</span>
+      </div>
+      <nav class="app-nav">
+        <button class="app-nav-item active">Dashboard</button>
+        <button class="app-nav-item">QCM</button>
+        <button class="app-nav-item">Examens</button>
+        <button class="app-nav-item">Résultats</button>
+      </nav>
+      <div style="display: flex; align-items: center; gap: var(--space-md);">
+        <button class="theme-toggle" id="theme-toggle" aria-label="Changer le thème">
+          <div class="theme-toggle-slider">
+            <span class="theme-toggle-icon-light">☀️</span>
+            <span class="theme-toggle-icon-dark">🌙</span>
+          </div>
+        </button>
+        <div class="avatar">JD</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="app-main">
+    <div id="demo-container">
+      <!-- Dashboard Hero -->
+      <div class="dashboard-hero fade-in">
+        <h1 class="dashboard-hero-title">Interface Apple-Grade ✨</h1>
+        <p class="dashboard-hero-subtitle">Maximum 2 clics pour toute action</p>
+        <div class="dashboard-hero-action">
+          <button class="btn btn-primary btn-lg" onclick="showDemo('admin')">
+            ➕ Demo Admin
+          </button>
+          <button class="btn btn-primary btn-lg" onclick="showDemo('student')">
+            🎓 Demo Étudiant
+          </button>
+          <button class="btn btn-primary btn-lg" onclick="showDemo('grader')">
+            📊 Demo Correcteur
+          </button>
+        </div>
+      </div>
+
+      <!-- Stats Grid -->
+      <div class="stats-grid slide-in-bottom">
+        <div class="stat-card hover-lift">
+          <div class="stat-card-icon">📝</div>
+          <div class="stat-card-value">12</div>
+          <div class="stat-card-label">QCM créés</div>
+          <a href="#" class="stat-card-action">Gérer →</a>
+        </div>
+        <div class="stat-card hover-lift" style="animation-delay: 0.1s;">
+          <div class="stat-card-icon">✅</div>
+          <div class="stat-card-value">156</div>
+          <div class="stat-card-label">Examens passés</div>
+          <a href="#" class="stat-card-action">Voir →</a>
+        </div>
+        <div class="stat-card hover-lift" style="animation-delay: 0.2s;">
+          <div class="stat-card-icon">👥</div>
+          <div class="stat-card-value">45</div>
+          <div class="stat-card-label">Étudiants actifs</div>
+          <a href="#" class="stat-card-action">Voir →</a>
+        </div>
+      </div>
+
+      <!-- Features Section -->
+      <div class="section-header" style="margin-top: var(--space-2xl);">
+        <h2 class="section-title">Fonctionnalités</h2>
+      </div>
+
+      <div class="card-grid">
+        <div class="card hover-lift">
+          <div class="card-header">
+            <h3 class="card-title">🎨 Design Apple</h3>
+          </div>
+          <div class="card-body">
+            <p>Design system complet suivant les guidelines Apple HIG avec couleurs, typographie et composants natifs.</p>
+          </div>
+          <div class="card-footer">
+            <button class="btn btn-secondary" onclick="testComponent('button')">Tester</button>
+          </div>
+        </div>
+
+        <div class="card hover-lift">
+          <div class="card-header">
+            <h3 class="card-title">⚡ 2 Clics Max</h3>
+          </div>
+          <div class="card-body">
+            <p>Navigation ultra-simplifiée : créer un QCM, lancer un examen, voir les résultats - tout en 2 clics maximum.</p>
+          </div>
+          <div class="card-footer">
+            <button class="btn btn-secondary" onclick="testComponent('navigation')">Tester</button>
+          </div>
+        </div>
+
+        <div class="card hover-lift">
+          <div class="card-header">
+            <h3 class="card-title">📁 Drag & Drop</h3>
+          </div>
+          <div class="card-body">
+            <p>Upload de médias par glisser-déposer : images, vidéos, audio avec preview instantané.</p>
+          </div>
+          <div class="card-footer">
+            <button class="btn btn-secondary" onclick="testComponent('upload')">Tester</button>
+          </div>
+        </div>
+
+        <div class="card hover-lift">
+          <div class="card-header">
+            <h3 class="card-title">⚠️ Erreurs Détaillées</h3>
+          </div>
+          <div class="card-body">
+            <p>Messages d'erreur avec code, explication et solution claire - plus jamais perdu.</p>
+          </div>
+          <div class="card-footer">
+            <button class="btn btn-secondary" onclick="testComponent('error')">Tester</button>
+          </div>
+        </div>
+
+        <div class="card hover-lift">
+          <div class="card-header">
+            <h3 class="card-title">🌓 Dark Mode</h3>
+          </div>
+          <div class="card-body">
+            <p>Support natif du mode sombre avec transitions fluides et palette optimisée.</p>
+          </div>
+          <div class="card-footer">
+            <button class="btn btn-secondary" onclick="toggleTheme()">Tester</button>
+          </div>
+        </div>
+
+        <div class="card hover-lift">
+          <div class="card-header">
+            <h3 class="card-title">✨ Animations</h3>
+          </div>
+          <div class="card-body">
+            <p>Micro-interactions Apple-style : hover, focus, transitions fluides avec cubic-bezier.</p>
+          </div>
+          <div class="card-footer">
+            <button class="btn btn-secondary" onclick="testComponent('animation')">Tester</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Upload Demo -->
+      <div class="section-header" style="margin-top: var(--space-2xl);">
+        <h2 class="section-title">Upload Drag & Drop</h2>
+      </div>
+
+      <div class="drop-zone" id="demo-drop-zone">
+        <div class="drop-zone-icon">📁</div>
+        <div class="drop-zone-title">Glissez vos fichiers ici</div>
+        <div class="drop-zone-subtitle">ou cliquez pour parcourir</div>
+        <div class="drop-zone-hint">Images, vidéos, audio • Max 10MB</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Apple Interactions & Core -->
+  <script src="/static/js/apple-interactions.js"></script>
+  <script src="/static/js/form-validation.js"></script>
+  <script src="/static/js/media-preview.js"></script>
+  <script src="/static/js/dashboard-admin.js"></script>
+  <script src="/static/js/dashboard-student.js"></script>
+  <script src="/static/js/dashboard-grader.js"></script>
+  <script src="/static/js/exam-interface.js"></script>
+
+  <script>
+    // Theme toggle
+    const themeToggle = document.getElementById('theme-toggle');
+    themeToggle.addEventListener('click', toggleTheme);
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const currentTheme = root.getAttribute('data-theme');
+      
+      if (currentTheme === 'dark') {
+        root.setAttribute('data-theme', 'light');
+      } else {
+        root.setAttribute('data-theme', 'dark');
+      }
+
+      if (window.AppleInteractions) {
+        window.AppleInteractions.showToast('Thème changé', 'success', 2000);
+      }
+    }
+
+    // Demo functions
+    function showDemo(type) {
+      const container = document.getElementById('demo-container');
+      
+      if (window.AppleInteractions) {
+        window.AppleInteractions.showToast(`Chargement du dashboard ${type}...`, 'info', 2000);
+      }
+
+      setTimeout(() => {
+        if (type === 'admin' && window.DashboardAdmin) {
+          window.DashboardAdmin.init(container);
+        } else if (type === 'student' && window.DashboardStudent) {
+          window.DashboardStudent.init(container);
+        } else if (type === 'grader' && window.DashboardGrader) {
+          window.DashboardGrader.init(container);
+        }
+      }, 300);
+    }
+
+    function testComponent(component) {
+      if (!window.AppleInteractions) return;
+
+      switch (component) {
+        case 'button':
+          window.AppleInteractions.showToast('Boutons testés !', 'success');
+          break;
+        case 'navigation':
+          window.AppleInteractions.showToast('Navigation en 2 clics !', 'info');
+          break;
+        case 'upload':
+          window.AppleInteractions.showToast('Glissez un fichier dans la zone ci-dessous', 'info');
+          break;
+        case 'error':
+          showErrorDemo();
+          break;
+        case 'animation':
+          testAnimations();
+          break;
+      }
+    }
+
+    function showErrorDemo() {
+      const toast = document.createElement('div');
+      toast.className = 'error-toast toast-error toast-enter';
+      toast.innerHTML = `
+        <div class="error-toast-icon">⚠️</div>
+        <div class="error-toast-content">
+          <div class="error-toast-title">Fichier trop volumineux</div>
+          <div class="error-toast-action">Le fichier dépasse la taille maximale autorisée.</div>
+          <div class="error-toast-details">Images: max 10MB, Vidéos: max 100MB, Audio: max 20MB</div>
+          <div class="error-toast-code">Code: MEDIA_002</div>
+        </div>
+        <button class="error-toast-close" onclick="this.closest('.error-toast').remove()">×</button>
+      `;
+      document.body.appendChild(toast);
+      
+      setTimeout(() => toast.remove(), 8000);
+    }
+
+    function testAnimations() {
+      const cards = document.querySelectorAll('.card');
+      cards.forEach((card, index) => {
+        setTimeout(() => {
+          card.classList.add('bounce');
+          setTimeout(() => card.classList.remove('bounce'), 1000);
+        }, index * 100);
+      });
+    }
+
+    // Drop zone demo
+    const dropZone = document.getElementById('demo-drop-zone');
+    if (dropZone) {
+      ['dragenter', 'dragover'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.add('drag-over');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('drag-over');
+          
+          if (evt === 'drop' && window.AppleInteractions) {
+            window.AppleInteractions.showToast('Fichiers uploadés !', 'success');
+          }
+        });
+      });
+
+      dropZone.addEventListener('click', () => {
+        if (window.AppleInteractions) {
+          window.AppleInteractions.showToast('Sélection de fichiers simulée', 'info');
+        }
+      });
+    }
+  </script>
+</body>
+</html>
