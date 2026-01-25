@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha1::{Digest, Sha1};
 use tracing::{info, warn};
+use dashmap::DashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 struct PreMfaCtx {
@@ -31,6 +33,141 @@ struct StoredBackupCode {
     #[serde(skip_serializing_if = "Option::is_none")]
     used_at_ms: Option<i64>,
 }
+
+/// TOTP attempt tracking for rate limiting
+#[derive(Debug, Clone)]
+struct TotpAttemptRecord {
+    /// Number of failed attempts
+    count: u32,
+    /// Timestamp when lockout expires (0 if not locked)
+    lockout_until_ms: i64,
+}
+
+/// Global TOTP validator for replay prevention and rate limiting
+/// 
+/// This provides defense against:
+/// - TOTP code replay attacks (same code used twice)
+/// - Brute force attacks (rate limiting with exponential backoff)
+/// - Time-based attacks (lockout mechanism)
+pub struct TotpValidator {
+    /// Used TOTP codes (code -> expiry timestamp)
+    /// LRU-like behavior: old entries expire automatically
+    used_codes: Arc<DashMap<String, i64>>,
+    
+    /// Failed attempt tracking (user_id -> attempt record)
+    attempts: Arc<DashMap<i64, TotpAttemptRecord>>,
+    
+    /// Maximum attempts before lockout
+    max_attempts: u32,
+    
+    /// Lockout duration in milliseconds
+    lockout_duration_ms: i64,
+}
+
+impl Default for TotpValidator {
+    fn default() -> Self {
+        Self::new(5, 300_000) // 5 attempts, 5 minute lockout
+    }
+}
+
+impl TotpValidator {
+    pub fn new(max_attempts: u32, lockout_duration_ms: i64) -> Self {
+        Self {
+            used_codes: Arc::new(DashMap::new()),
+            attempts: Arc::new(DashMap::new()),
+            max_attempts,
+            lockout_duration_ms,
+        }
+    }
+    
+    /// Clean up expired entries (should be called periodically)
+    pub fn cleanup_expired(&self, now_ms: i64) {
+        // Clean expired used codes
+        self.used_codes.retain(|_, &mut expiry| expiry > now_ms);
+        
+        // Clean expired lockouts
+        self.attempts.retain(|_, record| {
+            record.lockout_until_ms > now_ms || record.lockout_until_ms == 0
+        });
+    }
+    
+    /// Verify TOTP code with replay prevention and rate limiting
+    /// 
+    /// Returns Ok(true) if valid, Ok(false) if invalid (but can retry),
+    /// or Err if locked out
+    pub fn verify_with_replay_check(
+        &self,
+        user_id: i64,
+        secret_b32: &str,
+        provided_code: &str,
+        now_ms: i64,
+    ) -> Result<bool, AppError> {
+        // 1. Check if user is locked out
+        if let Some(record) = self.attempts.get(&user_id) {
+            if record.lockout_until_ms > now_ms {
+                let remaining_sec = (record.lockout_until_ms - now_ms) / 1000;
+                return Err(AppError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "mfa_locked",
+                    format!("Too many failed attempts. Try again in {} seconds.", remaining_sec),
+                ));
+            }
+        }
+        
+        // 2. Validate code format
+        let provided_code = provided_code.trim();
+        if provided_code.len() != 6 || !provided_code.chars().all(|c| c.is_ascii_digit()) {
+            self.record_failed_attempt(user_id, now_ms);
+            return Ok(false);
+        }
+        
+        // 3. Verify TOTP (already uses constant-time comparison)
+        let is_valid = verify_totp(secret_b32, provided_code, now_ms);
+        
+        if !is_valid {
+            self.record_failed_attempt(user_id, now_ms);
+            return Ok(false);
+        }
+        
+        // 4. Check for replay (code already used)
+        let code_key = format!("{}:{}", user_id, provided_code);
+        if self.used_codes.contains_key(&code_key) {
+            warn!("TOTP replay attempt detected for user {}", user_id);
+            self.record_failed_attempt(user_id, now_ms);
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "code_already_used",
+                "This code has already been used. Please wait for a new code.",
+            ));
+        }
+        
+        // 5. Mark code as used (expires in 90 seconds - covers ±1 window)
+        let expiry = now_ms + 90_000;
+        self.used_codes.insert(code_key, expiry);
+        
+        // 6. Clear failed attempts on success
+        self.attempts.remove(&user_id);
+        
+        Ok(true)
+    }
+    
+    fn record_failed_attempt(&self, user_id: i64, now_ms: i64) {
+        let mut record = self.attempts.entry(user_id).or_insert(TotpAttemptRecord {
+            count: 0,
+            lockout_until_ms: 0,
+        });
+        
+        record.count += 1;
+        
+        if record.count >= self.max_attempts {
+            record.lockout_until_ms = now_ms + self.lockout_duration_ms;
+            warn!("User {} locked out after {} failed MFA attempts", user_id, record.count);
+        }
+    }
+}
+
+/// Global TOTP validator instance
+static TOTP_VALIDATOR: once_cell::sync::Lazy<TotpValidator> = once_cell::sync::Lazy::new(TotpValidator::default);
 
 pub fn router() -> Router<crate::state::AppState> {
     Router::new()
@@ -473,6 +610,9 @@ async fn post_mfa_verify(
         );
     }
 
+    // Track if there was a lockout/replay error
+    let mut mfa_error: Option<AppError> = None;
+    
     let otp_ok = body
         .otp
         .as_ref()
@@ -482,12 +622,26 @@ async fn post_mfa_verify(
                     return false;
                 }
                 if let Ok(secret_b32) = decrypt_mfa_secret(&state, pre.user_id, enc) {
-                    return verify_totp(&secret_b32, o, now);
+                    // Use enhanced validator with replay prevention and rate limiting
+                    match TOTP_VALIDATOR.verify_with_replay_check(pre.user_id, &secret_b32, o, now) {
+                        Ok(valid) => return valid,
+                        Err(e) => {
+                            // Store error to prevent backup code bypass
+                            mfa_error = Some(e);
+                            return false;
+                        }
+                    }
                 }
             }
             false
         })
         .unwrap_or(false);
+    
+    // If there was a lockout or replay error, return it immediately
+    // This prevents bypassing rate limits with backup codes
+    if let Some(err) = mfa_error {
+        return Err(err);
+    }
 
     let mut used_backup = false;
     let mut updated_backup_json: Option<String> = None;

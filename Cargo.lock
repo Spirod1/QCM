@@ -1843,6 +1843,7 @@ dependencies = [
  "lettre",
  "mime_guess",
  "nix",
+ "once_cell",
  "openssl",
  "qrcode",
  "quick-xml",

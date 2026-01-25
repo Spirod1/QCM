@@ -45,12 +45,50 @@ fn generate_secure_token() -> anyhow::Result<[u8; 32]> {
     Ok(token)
 }
 
+/// Parse cookie with comprehensive security checks
+/// 
+/// Defends against:
+/// - Cookie header size attacks (max 8KB)
+/// - Null byte injection
+/// - Control character injection
+/// - Timing attacks via constant-time comparison
 fn parse_cookie(cookies: &str, name: &str) -> Option<String> {
+    // Validation: Max cookie header size (RFC 6265 recommends 4KB, we allow 8KB)
+    if cookies.len() > 8192 {
+        return None;
+    }
+    
+    // Check for null bytes (injection attack)
+    if cookies.contains('\0') || name.contains('\0') {
+        return None;
+    }
+    
+    // Check for control characters (except tab which is allowed in HTTP)
+    for c in cookies.chars() {
+        if c.is_control() && c != '\t' {
+            return None;
+        }
+    }
+    
     for part in cookies.split(';') {
         let p = part.trim();
+        
+        // Limit individual cookie size
+        if p.len() > 4096 {
+            continue;
+        }
+        
         if let Some((k, v)) = p.split_once('=') {
-            if k == name {
-                return Some(v.to_string());
+            let k_trimmed = k.trim();
+            
+            // Constant-time name comparison to prevent timing attacks
+            if crate::crypto::ct_compare::ct_eq_str(k_trimmed, name) {
+                let v_trimmed = v.trim();
+                
+                // Validate value characters (must be ASCII graphic or space)
+                if v_trimmed.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
+                    return Some(v_trimmed.to_string());
+                }
             }
         }
     }
@@ -168,20 +206,60 @@ pub async fn auth_middleware<B>(
     Ok(next.run(req).await)
 }
 
+/// Extract session token with security hardening
+/// 
+/// Defends against:
+/// - Header injection attacks
+/// - Case sensitivity attacks
+/// - Whitespace bypasses
+/// - Malformed Bearer tokens
 pub(crate) fn extract_session_token(headers: &HeaderMap, mode: &str, cookie_name: &str) -> Option<String> {
     if mode == "header" {
-        let auth = headers.get("authorization")?.to_str().ok()?.trim().to_string();
-        let lower = auth.to_lowercase();
-        if let Some(rest) = lower.strip_prefix("bearer ") {
-            // Use original case slice length
-            let token = auth[7..].trim().to_string();
-            if !token.is_empty() {
-                return Some(token);
-            }
-            let _ = rest;
+        // Get Authorization header
+        let auth_value = headers.get("authorization")?;
+        
+        // Convert to string with validation
+        let auth = auth_value.to_str().ok()?;
+        
+        // Check for header injection attempts (null bytes, control chars)
+        if auth.contains('\0') {
+            return None;
         }
-        None
+        for c in auth.chars() {
+            if c.is_control() && c != '\t' {
+                return None;
+            }
+        }
+        
+        // Trim whitespace
+        let auth = auth.trim();
+        
+        // Case-insensitive Bearer prefix check
+        if auth.len() < 7 {
+            return None;
+        }
+        
+        let prefix = &auth[..7];
+        if !prefix.eq_ignore_ascii_case("bearer ") {
+            return None;
+        }
+        
+        // Extract token part
+        let token = auth[7..].trim();
+        
+        // Validate token is not empty and contains only safe characters
+        if token.is_empty() {
+            return None;
+        }
+        
+        // Token should be alphanumeric, dash, underscore (base64url-like)
+        if !token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '=') {
+            return None;
+        }
+        
+        Some(token.to_string())
     } else {
+        // Cookie mode
         let cookies = headers.get("cookie")?.to_str().ok()?;
         parse_cookie(cookies, cookie_name)
     }
@@ -615,14 +693,14 @@ pub async fn setup_first_admin(
     
     let username = if existing_count > 0 {
         // Append random suffix to avoid collision
-        let suffix_token = generate_secure_token()?;
+        let suffix_token = generate_secure_token().map_err(internal_err)?;
         format!("{}_{}", username_candidate, b64url_encode(&suffix_token[0..4]))
     } else {
         username_candidate.to_string()
     };
 
     // Generate unique user_storage_ns
-    let ns_token = generate_secure_token()?;
+    let ns_token = generate_secure_token().map_err(internal_err)?;
     let user_storage_ns = b64url_encode(&ns_token[0..16]);
 
     let now = now_ms();
