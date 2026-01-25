@@ -22,6 +22,8 @@ fn main() {
         .file("native/src/expk.c")
         .file("native/src/cpuid_detect.c")
         .file("native/src/simd_fallback.c")
+        .file("native/src/bloom_filter.c")
+        .file("native/src/secure_zero.c")
         .opt_level(3)
         .warnings(true);
 
@@ -98,10 +100,55 @@ fn main() {
                 panic!("NASM failed to assemble simd_base64.asm");
             }
             
+            // Assemble simd_ct_cmp_token.asm (new)
+            let status = Command::new("nasm")
+                .args([
+                    "-f", "elf64",
+                    "-o", &format!("{}/simd_ct_cmp_token.o", out_dir),
+                    "native/src/simd_ct_cmp_token.asm",
+                ])
+                .status()
+                .expect("Failed to run NASM");
+            
+            if !status.success() {
+                panic!("NASM failed to assemble simd_ct_cmp_token.asm");
+            }
+            
+            // Assemble simd_secure_zero.asm (new)
+            let status = Command::new("nasm")
+                .args([
+                    "-f", "elf64",
+                    "-o", &format!("{}/simd_secure_zero.o", out_dir),
+                    "native/src/simd_secure_zero.asm",
+                ])
+                .status()
+                .expect("Failed to run NASM");
+            
+            if !status.success() {
+                panic!("NASM failed to assemble simd_secure_zero.asm");
+            }
+            
+            // Assemble simd_hmac_verify.asm (new)
+            let status = Command::new("nasm")
+                .args([
+                    "-f", "elf64",
+                    "-o", &format!("{}/simd_hmac_verify.o", out_dir),
+                    "native/src/simd_hmac_verify.asm",
+                ])
+                .status()
+                .expect("Failed to run NASM");
+            
+            if !status.success() {
+                panic!("NASM failed to assemble simd_hmac_verify.asm");
+            }
+            
             // Link the assembled objects
             println!("cargo:rustc-link-search=native={}", out_dir);
             b.object(format!("{}/simd_ct_eq_32.o", out_dir));
             b.object(format!("{}/simd_base64.o", out_dir));
+            b.object(format!("{}/simd_ct_cmp_token.o", out_dir));
+            b.object(format!("{}/simd_secure_zero.o", out_dir));
+            b.object(format!("{}/simd_hmac_verify.o", out_dir));
         } else if !target.contains("windows") {
             eprintln!("Warning: NASM not found, disabling assembly optimizations");
         }
@@ -122,4 +169,9 @@ fn main() {
     println!("cargo:rerun-if-changed=native/src/simd_base64.asm");
     println!("cargo:rerun-if-changed=native/src/simd_fallback.c");
     println!("cargo:rerun-if-changed=native/src/simd_memcmp.asm");
+    println!("cargo:rerun-if-changed=native/src/bloom_filter.c");
+    println!("cargo:rerun-if-changed=native/src/secure_zero.c");
+    println!("cargo:rerun-if-changed=native/src/simd_ct_cmp_token.asm");
+    println!("cargo:rerun-if-changed=native/src/simd_secure_zero.asm");
+    println!("cargo:rerun-if-changed=native/src/simd_hmac_verify.asm");
 }

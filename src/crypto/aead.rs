@@ -19,6 +19,10 @@ use chacha20poly1305::{
 };
 use anyhow::{Context, Result};
 use getrandom::getrandom;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Global nonce counter for preventing nonce reuse
+static NONCE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Supported AEAD ciphers
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +74,27 @@ pub fn detect_best_cipher() -> AeadCipher {
 pub fn generate_nonce() -> Result<[u8; 12], CryptoError> {
     let mut nonce = [0u8; 12];
     getrandom(&mut nonce).map_err(|_| CryptoError::NonceGenerationFailed)?;
+    Ok(nonce)
+}
+
+/// Generate a unique nonce with counter prefix to guarantee uniqueness
+/// 
+/// This provides defense in depth against nonce reuse:
+/// - First 8 bytes: monotonic counter (guarantees uniqueness within process)
+/// - Last 4 bytes: random (provides additional entropy)
+/// 
+/// Even if the same key is used multiple times, nonces will never repeat
+/// within the lifetime of the process due to the counter.
+pub fn generate_unique_nonce() -> Result<[u8; 12], CryptoError> {
+    let mut nonce = [0u8; 12];
+    
+    // First 8 bytes: monotonic counter
+    let counter = NONCE_COUNTER.fetch_add(1, Ordering::SeqCst);
+    nonce[0..8].copy_from_slice(&counter.to_le_bytes());
+    
+    // Last 4 bytes: random
+    getrandom(&mut nonce[8..12]).map_err(|_| CryptoError::NonceGenerationFailed)?;
+    
     Ok(nonce)
 }
 
@@ -307,5 +332,19 @@ mod tests {
         
         // Nonces should be different (with extremely high probability)
         assert_ne!(nonce1, nonce2);
+    }
+
+    #[test]
+    fn test_unique_nonce_generation() {
+        let nonce1 = generate_unique_nonce().expect("unique nonce generation should succeed");
+        let nonce2 = generate_unique_nonce().expect("unique nonce generation should succeed");
+        
+        // Nonces should be different (guaranteed by counter)
+        assert_ne!(nonce1, nonce2);
+        
+        // Counter portion should be sequential
+        let counter1 = u64::from_le_bytes(nonce1[0..8].try_into().unwrap());
+        let counter2 = u64::from_le_bytes(nonce2[0..8].try_into().unwrap());
+        assert!(counter2 > counter1);
     }
 }

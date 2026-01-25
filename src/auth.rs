@@ -233,7 +233,7 @@ pub async fn csrf_check<B>(
         .get(header_name)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if token != ctx.csrf_token {
+    if !crate::crypto::ct_compare::ct_eq_str(token, &ctx.csrf_token) {
         return Err(AppError::new(StatusCode::FORBIDDEN, "csrf_failed", "CSRF token missing or invalid."));
     }
     Ok(next.run(req).await)
@@ -423,13 +423,21 @@ pub fn verify_password(pw_hash: &str, password: &str) -> bool {
     use argon2::password_hash::{PasswordHash, PasswordVerifier};
     use argon2::Argon2;
 
-    let parsed = match PasswordHash::new(pw_hash) {
-        Ok(p) => p,
-        Err(_) => return false,
+    // Always parse a dummy hash to maintain constant time
+    // This prevents timing attacks based on hash validity
+    let dummy_hash = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    
+    let (parsed, is_valid_hash) = match PasswordHash::new(pw_hash) {
+        Ok(p) => (p, true),
+        Err(_) => (PasswordHash::new(dummy_hash).unwrap(), false),
     };
-    Argon2::default()
+    
+    let verify_result = Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
-        .is_ok()
+        .is_ok();
+    
+    // Constant-time AND: both must be true
+    is_valid_hash & verify_result
 }
 
 pub(crate) fn create_session(conn: &mut rusqlite::Connection, user_id: i64, ttl_minutes: u64, single_session_per_user: bool) -> anyhow::Result<(String, String)> {

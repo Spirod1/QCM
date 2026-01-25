@@ -21,6 +21,19 @@ int qcm_b64_std_decode_32(const char* in, size_t in_len, uint8_t out32[32]);
 // Constant-time compare (32 bytes). Returns 1 if equal, 0 otherwise.
 int qcm_ct_eq_32(const uint8_t* a, const uint8_t* b);
 
+// Constant-time comparison for arbitrary length bytes
+int ct_compare_bytes(const uint8_t* a, const uint8_t* b, size_t len);
+
+// Constant-time comparison for 32-byte values (optimized)
+int ct_compare_32(const uint8_t* a, const uint8_t* b);
+
+// Secure memory zeroing (cannot be optimized away)
+void secure_zero_c(uint8_t* ptr, size_t len);
+
+// Bloom filter for anti-replay (nonce deduplication)
+int bloom_check_and_set(const uint8_t* nonce, size_t len);
+void bloom_reset(void);
+
 // =====================
 // CPU feature detection
 // =====================
@@ -47,6 +60,15 @@ int qcm_ct_eq_32_avx512(const uint8_t* a, const uint8_t* b);
 
 // AVX2 implementation of Base64 decode (32 bytes output)
 int qcm_b64_decode_32_avx2(const char* in, size_t in_len, uint8_t out32[32]);
+
+// AVX2 constant-time token comparison (up to 64 bytes)
+int simd_ct_cmp_token_64(const uint8_t* a, const uint8_t* b, size_t len);
+
+// AVX2 secure memory zeroing
+void simd_secure_zero(uint8_t* ptr, size_t len);
+
+// AVX2 HMAC verification (32 bytes)
+int simd_hmac_verify_32(const uint8_t* computed_hmac, const uint8_t* provided_tag);
 #endif
 
 // =====================
