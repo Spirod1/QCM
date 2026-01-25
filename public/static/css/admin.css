@@ -666,3 +666,94 @@ fieldset legend {
 .admin-panel.hidden {
     display: none;
 }
+
+/* ========================================
+   Import Metadata Form
+   ======================================== */
+
+.import-metadata {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    margin: 20px 0;
+    text-align: left;
+}
+
+.import-metadata h4 {
+    margin: 0 0 16px 0;
+    color: var(--text);
+    font-size: 16px;
+}
+
+.import-metadata .form-group {
+    margin-bottom: 16px;
+}
+
+.import-metadata label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--text);
+    font-weight: 500;
+    font-size: 14px;
+}
+
+.import-metadata .form-control {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    font-family: inherit;
+    transition: all 0.2s;
+}
+
+.import-metadata .form-control:focus {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.import-metadata textarea.form-control {
+    resize: vertical;
+    min-height: 60px;
+}
+
+.import-metadata select.form-control {
+    cursor: pointer;
+}
+
+.error-item {
+    padding: 8px 12px;
+    margin: 4px 0;
+    background: rgba(239, 68, 68, 0.1);
+    border-left: 3px solid #ef4444;
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--error);
+}
+
+.preview-question {
+    padding: 10px;
+    margin: 8px 0;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.errors {
+    background: rgba(239, 68, 68, 0.05);
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 16px 0;
+}
+
+.errors h4 {
+    margin: 0 0 12px 0;
+    color: #ef4444;
+    font-size: 15px;
+}

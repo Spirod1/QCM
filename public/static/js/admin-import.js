@@ -32,6 +32,30 @@ const QcmImport = {
                     <div id="preview-stats"></div>
                     <div id="preview-errors"></div>
                     <div id="preview-questions"></div>
+                    
+                    <div class="import-metadata">
+                        <h4>Métadonnées de l'examen</h4>
+                        <div class="form-group">
+                            <label for="import-title">Titre *</label>
+                            <input type="text" id="import-title" class="form-control" required placeholder="Titre de l'examen">
+                        </div>
+                        <div class="form-group">
+                            <label for="import-description">Description</label>
+                            <textarea id="import-description" class="form-control" rows="2" placeholder="Description optionnelle"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="import-duration">Durée (minutes) *</label>
+                            <input type="number" id="import-duration" class="form-control" required min="1" value="30" placeholder="30">
+                        </div>
+                        <div class="form-group">
+                            <label for="import-mode">Mode</label>
+                            <select id="import-mode" class="form-control">
+                                <option value="standard">Standard</option>
+                                <option value="training">Entraînement</option>
+                            </select>
+                        </div>
+                    </div>
+                    
                     <button id="confirm-import" class="btn btn-primary">Confirmer l'import</button>
                     <button id="cancel-import" class="btn btn-secondary">Annuler</button>
                 </div>
@@ -94,7 +118,11 @@ const QcmImport = {
         // Read file
         const content = await file.text();
         
-        // Parse and validate
+        // Store raw content for sending to server
+        this.rawFileContent = content;
+        this.fileFormat = format;
+        
+        // Parse and validate for preview
         const result = format === 'csv' 
             ? this.parseCSV(content) 
             : this.parseJSON(content);
@@ -188,6 +216,22 @@ const QcmImport = {
         document.querySelector('.dropzone-content').classList.add('hidden');
         document.getElementById('import-preview').classList.remove('hidden');
         
+        // Pre-fill metadata if from JSON
+        if (result.metadata) {
+            if (result.metadata.title) {
+                document.getElementById('import-title').value = result.metadata.title;
+            }
+            if (result.metadata.description) {
+                document.getElementById('import-description').value = result.metadata.description;
+            }
+            if (result.metadata.duration_minutes) {
+                document.getElementById('import-duration').value = result.metadata.duration_minutes;
+            }
+            if (result.metadata.mode) {
+                document.getElementById('import-mode').value = result.metadata.mode;
+            }
+        }
+        
         // Stats
         document.getElementById('preview-stats').innerHTML = `
             <p>✅ ${result.questions.length} questions détectées</p>
@@ -223,7 +267,19 @@ const QcmImport = {
     },
     
     async confirmImport() {
-        if (!this.pendingImport) return;
+        if (!this.rawFileContent) return;
+        
+        // Get metadata from form
+        const title = document.getElementById('import-title').value.trim();
+        const description = document.getElementById('import-description').value.trim();
+        const durationMinutes = parseInt(document.getElementById('import-duration').value);
+        const mode = document.getElementById('import-mode').value;
+        
+        // Validate required fields
+        if (!title || !durationMinutes || durationMinutes < 1) {
+            this.showError('Veuillez remplir tous les champs requis');
+            return;
+        }
         
         document.getElementById('import-preview').classList.add('hidden');
         document.getElementById('import-progress').classList.remove('hidden');
@@ -231,20 +287,58 @@ const QcmImport = {
         try {
             const response = await fetch('/admin/qcm/import', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(this.pendingImport)
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': window.csrfToken || ''
+                },
+                body: JSON.stringify({
+                    title: title,
+                    description: description || null,
+                    duration_ms: durationMinutes * 60000,
+                    mode: mode,
+                    format: this.fileFormat,
+                    data: this.rawFileContent
+                })
             });
             
             const result = await response.json();
             
             if (response.ok && result.success) {
-                this.showSuccess(`QCM créé avec ID: ${result.exam_version_id}`);
+                this.showSuccess(`✅ QCM créé avec succès ! ${result.questions_imported} questions importées.`);
+                // Redirect after a delay
+                setTimeout(() => {
+                    if (result.exam_version_id) {
+                        window.location.href = `/admin/exam/${result.exam_version_id}/draft`;
+                    } else {
+                        window.location.href = '/admin/exams';
+                    }
+                }, 2000);
             } else {
-                this.showError(result.error || 'Erreur lors de l\'import');
+                if (result.errors && result.errors.length > 0) {
+                    this.showImportErrors(result.errors);
+                } else {
+                    this.showError(result.error || 'Erreur lors de l\'import');
+                }
             }
         } catch (e) {
-            this.showError(e.message);
+            this.showError('Erreur réseau: ' + e.message);
         }
+    },
+    
+    showImportErrors(errors) {
+        document.getElementById('import-progress').classList.add('hidden');
+        document.getElementById('import-preview').classList.remove('hidden');
+        
+        const errorsHtml = errors.map(err => 
+            `<div class="error-item">Ligne ${err.line}, champ ${err.field}: ${err.message}</div>`
+        ).join('');
+        
+        document.getElementById('preview-errors').innerHTML = `
+            <div class="errors">
+                <h4>⚠️ ${errors.length} erreur(s) détectée(s)</h4>
+                ${errorsHtml}
+            </div>
+        `;
     },
     
     cancelImport() {
