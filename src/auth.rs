@@ -568,15 +568,8 @@ pub async fn setup_first_admin(
     // Hash password
     let pw_hash = hash_password(&body.password).map_err(internal_err)?;
 
-    // Generate username from email (safely)
-    let username_candidate = body.email.split('@').next().unwrap_or("admin");
-    if username_candidate.is_empty() {
-        return Err(AppError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_email",
-            "Cannot extract username from email.",
-        ));
-    }
+    // Generate username from email (email validation above ensures this is valid)
+    let username_candidate = body.email.split('@').next().unwrap();
     
     // Check if username already exists (defensive, should not happen on first setup)
     let existing_count: i64 = conn
