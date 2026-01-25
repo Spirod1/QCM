@@ -471,19 +471,23 @@ pub fn calculate_exam_analytics(
     
     let (avg_score, median_score, std_dev, min_score, max_score) = if !scores.is_empty() {
         let mut score_values: Vec<f64> = scores.iter().map(|(s, _)| *s).collect();
-        score_values.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        score_values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         
-        let avg = score_values.iter().sum::<f64>() / score_values.len() as f64;
-        let median = score_values[score_values.len() / 2];
-        let min = *score_values.first().unwrap();
-        let max = *score_values.last().unwrap();
-        
-        let variance = score_values.iter()
-            .map(|s| (s - avg).powi(2))
-            .sum::<f64>() / score_values.len() as f64;
-        let std_dev = variance.sqrt();
-        
-        (avg, median, std_dev, min, max)
+        if score_values.is_empty() {
+            (0.0, 0.0, 0.0, 0.0, 0.0)
+        } else {
+            let avg = score_values.iter().sum::<f64>() / score_values.len() as f64;
+            let median = score_values[score_values.len() / 2];
+            let min = score_values.first().copied().unwrap_or(0.0);
+            let max = score_values.last().copied().unwrap_or(0.0);
+            
+            let variance = score_values.iter()
+                .map(|s| (s - avg).powi(2))
+                .sum::<f64>() / score_values.len() as f64;
+            let std_dev = variance.sqrt();
+            
+            (avg, median, std_dev, min, max)
+        }
     } else {
         (0.0, 0.0, 0.0, 0.0, 0.0)
     };
@@ -902,8 +906,8 @@ fn calculate_time_percentiles(times: &[i64]) -> (i64, i64, i64, i64) {
     let median = times[times.len() / 2];
     let p95_idx = ((times.len() as f64) * 0.95) as usize;
     let p99_idx = ((times.len() as f64) * 0.99) as usize;
-    let p95 = times.get(p95_idx).copied().unwrap_or(*times.last().unwrap());
-    let p99 = times.get(p99_idx).copied().unwrap_or(*times.last().unwrap());
+    let p95 = times.get(p95_idx).copied().unwrap_or_else(|| times.last().copied().unwrap_or(0));
+    let p99 = times.get(p99_idx).copied().unwrap_or_else(|| times.last().copied().unwrap_or(0));
     
     (avg, median, p95, p99)
 }

@@ -342,7 +342,7 @@ The analytics module includes a caching layer for expensive computations:
 To clear cache manually:
 
 ```sql
-DELETE FROM analytics_cache WHERE expires_at_ms < <current_timestamp>;
+DELETE FROM analytics_cache WHERE expires_at_ms < (strftime('%s', 'now') * 1000);
 ```
 
 ## Performance Considerations

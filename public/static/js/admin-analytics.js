@@ -187,10 +187,10 @@ const Analytics = {
                         ${data.recent_exams.map(exam => `
                             <tr>
                                 <td>${this.escapeHtml(exam.title)}</td>
-                                <td><span class="badge badge-${exam.state.toLowerCase()}">${exam.state}</span></td>
+                                <td><span class="badge badge-${this.escapeHtml(exam.state.toLowerCase())}">${this.escapeHtml(exam.state)}</span></td>
                                 <td>${exam.total_attempts}</td>
                                 <td>
-                                    <button onclick="Analytics.loadExamAnalytics('${exam.exam_version_id}')" class="btn-small">
+                                    <button data-exam-id="${this.escapeHtml(exam.exam_version_id)}" class="btn-small btn-view-analytics">
                                         View Analytics
                                     </button>
                                 </td>
@@ -200,6 +200,16 @@ const Analytics = {
                 </table>
             </div>
         `;
+        
+        // Add event listeners for view analytics buttons
+        container.querySelectorAll('.btn-view-analytics').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const examId = e.target.getAttribute('data-exam-id');
+                if (examId) {
+                    this.loadExamAnalytics(examId);
+                }
+            });
+        });
     },
     
     /**
@@ -334,8 +344,8 @@ const Analytics = {
             <div class="heatmap-grid">
                 ${data.questions.map(q => `
                     <div class="heatmap-cell" 
-                         style="background-color: ${q.color}"
-                         onclick="Analytics.loadQuestionDetails('${q.question_id}')"
+                         data-question-id="${this.escapeHtml(q.question_id)}"
+                         style="background-color: ${this.escapeHtml(q.color)}"
                          title="Q${q.position + 1}: ${(q.success_rate * 100).toFixed(1)}% success, ${q.avg_time_ms}ms avg">
                         <div class="cell-label">Q${q.position + 1}</div>
                         <div class="cell-success">${(q.success_rate * 100).toFixed(0)}%</div>
@@ -348,6 +358,16 @@ const Analytics = {
                 <span>Hard</span>
             </div>
         `;
+        
+        // Add event listeners for heatmap cells
+        container.querySelectorAll('.heatmap-cell').forEach(cell => {
+            cell.addEventListener('click', (e) => {
+                const questionId = e.currentTarget.getAttribute('data-question-id');
+                if (questionId) {
+                    this.loadQuestionDetails(questionId);
+                }
+            });
+        });
     },
     
     /**
