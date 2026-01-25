@@ -18,6 +18,8 @@ pub struct Config {
     pub cdc: CdcConfig,
     #[serde(default)]
     pub rgpd: RgpdConfig,
+    #[serde(default)]
+    pub alerting: Option<crate::alerting::AlertConfig>,
     pub tls: Option<TlsConfig>,
 }
 

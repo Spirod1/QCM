@@ -11,6 +11,7 @@ use axum::{
 };
 use ldap3::{LdapConnAsync, Scope, SearchEntry};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// LDAP Configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -271,9 +272,9 @@ async fn ldap_auth(
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/sso/ldap/:provider_id/auth", post(ldap_auth))
+}
+
 use crate::sso::models::LDAPConfig;
-use axum::http::StatusCode;
-use std::collections::HashMap;
 
 /// LDAP authentication client
 pub struct LDAPClient {

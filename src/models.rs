@@ -340,7 +340,6 @@ pub struct EventResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[derive(Debug, Deserialize)]
 pub struct SealRequest {
     pub attempt_id: String,
     pub client_seq: u64,
