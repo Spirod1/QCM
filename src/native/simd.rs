@@ -78,7 +78,7 @@ pub fn constant_time_eq(s1: &[u8], s2: &[u8]) -> bool {
     
     #[cfg(feature = "native_c")]
     unsafe {
-        return ffi::simd_constant_time_compare(s1.as_ptr(), s2.as_ptr(), s1.len()) == 0;
+        ffi::simd_constant_time_compare(s1.as_ptr(), s2.as_ptr(), s1.len()) == 0
     }
     
     #[cfg(not(feature = "native_c"))]

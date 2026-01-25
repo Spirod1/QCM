@@ -45,7 +45,7 @@ fn main() {
                 
                 // Assemble simd_memcmp.asm with ML64
                 let status = Command::new("ml64")
-                    .args(&[
+                    .args([
                         "/c",
                         "/Fo",
                         &format!("{}/simd_memcmp.obj", out_dir),
@@ -72,7 +72,7 @@ fn main() {
             
             // Assemble simd_ct_eq_32.asm
             let status = Command::new("nasm")
-                .args(&[
+                .args([
                     "-f", "elf64",
                     "-o", &format!("{}/simd_ct_eq_32.o", out_dir),
                     "native/src/simd_ct_eq_32.asm",
@@ -86,7 +86,7 @@ fn main() {
             
             // Assemble simd_base64.asm
             let status = Command::new("nasm")
-                .args(&[
+                .args([
                     "-f", "elf64",
                     "-o", &format!("{}/simd_base64.o", out_dir),
                     "native/src/simd_base64.asm",
