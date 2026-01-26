@@ -62,7 +62,7 @@ Copy-Item .\target\release\qcm_server.exe .\bin\qcm_server.exe -Force
 
 ## Démarrage rapide
 
-### 1) Initialiser DB + secrets + comptes (+ exemples)
+### 1) Initialiser DB + secrets (sans comptes par défaut)
 
 ```bat
 cd /d C:\QCM_Platform_v1
@@ -72,15 +72,11 @@ scripts\init.bat
 Par défaut, `init.bat` (ou `init.ps1`) :
 - génère `root_secret_b64` + `ed25519_seed_b64` (32 bytes base64) et les injecte dans `config/config.toml`
 - crée la DB SQLite (migrations)
-- crée 3 comptes :
-  - admin: `admin / admin123!`
-  - grader: `grader / grader123!`
-  - student: `student / student123!`
-- seed un exemple :
-  - 1 examen publié (state PREOPEN)
-  - 1 deck training public
+- **NE crée PAS de comptes par défaut**
 
-> **À faire en prod** : changez les mots de passe, activez TLS, activez `auth_mode="cookie"` et CSRF.
+> **Premier lancement** : Au démarrage du serveur, si aucun utilisateur n'existe, l'interface web vous demandera de créer le compte administrateur directement depuis le navigateur.
+
+> **Mode développement** : Pour créer des comptes de test avec exemples, utilisez : `scripts\init.ps1 -AdminUser admin -AdminPass admin123! -GraderUser grader -GraderPass grader123! -StudentUser student -StudentPass student123! -WithExamples`
 
 ### 2) Lancer le serveur
 
@@ -185,14 +181,27 @@ Ce script :
 - ✓ Génère `MFA_ENC_KEY` automatiquement si non définie
 - ✓ Initialise la base de données si elle n'existe pas encore
 - ✓ Lance le serveur avec la configuration correcte
-- ✓ Affiche les informations de connexion (URL + comptes par défaut)
+- ✓ Affiche l'URL de connexion
 
-**Comptes par défaut créés lors de l'initialisation :**
-- **Administrateur** : `admin / admin123!`
-- **Correcteur** : `grader / grader123!`
-- **Étudiant** : `student / student123!`
+**Premier lancement - Création du compte administrateur :**
 
-> ⚠️ **Important** : Changez ces mots de passe avant toute utilisation en production !
+Au premier lancement, aucun compte par défaut n'est créé pour des raisons de sécurité.
+
+1. Ouvrez votre navigateur à l'adresse `http://127.0.0.1:8080` (ou `https://127.0.0.1:8443` si TLS activé)
+2. L'interface affichera automatiquement un formulaire "Bienvenue ! 🎓"
+3. Créez votre compte administrateur en fournissant :
+   - **Email** : votre adresse email
+   - **Mot de passe** : un mot de passe fort (min. 8 caractères)
+4. Une fois créé, vous serez automatiquement connecté en tant qu'administrateur
+
+> ⚠️ **Important** : Choisissez un mot de passe fort dès le premier lancement. Ce compte administrateur a tous les privilèges sur la plateforme.
+
+**Mode développement avec comptes de test :**
+
+Pour créer des comptes de test avec des exemples d'examens :
+```powershell
+.\scripts\init.ps1 -AdminUser admin -AdminPass admin123! -GraderUser grader -GraderPass grader123! -StudentUser student -StudentPass student123! -WithExamples
+```
 
 ### Fichier bin/LISEZMOI.txt
 
@@ -268,7 +277,8 @@ Relancez `run.ps1`.
 
 Créer un draft :
 ```powershell
-$token = (Invoke-RestMethod -Method Post http://127.0.0.1:8080/admin/login -ContentType "application/json" -Body (@{username="admin";password="admin123!"}|ConvertTo-Json)).session_token
+# Connexion unifiée (auto-détection du rôle)
+$token = (Invoke-RestMethod -Method Post http://127.0.0.1:8080/login -ContentType "application/json" -Body (@{identifier="admin@example.com";password="VotreMotDePasse"}|ConvertTo-Json)).session_token
 $h = @{ Authorization="Bearer $token" }
 
 $draft = Get-Content .\data\examples\exam_example_draft.json -Raw | ConvertFrom-Json

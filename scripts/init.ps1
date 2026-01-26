@@ -1,11 +1,11 @@
 param(
-  [string]$AdminUser = "admin",
-  [string]$AdminPass = "admin123!",
-  [string]$GraderUser = "grader",
-  [string]$GraderPass = "grader123!",
-  [string]$StudentUser = "student",
-  [string]$StudentPass = "student123!",
-  [switch]$WithExamples = $true
+  [string]$AdminUser = "",
+  [string]$AdminPass = "",
+  [string]$GraderUser = "",
+  [string]$GraderPass = "",
+  [string]$StudentUser = "",
+  [string]$StudentPass = "",
+  [switch]$WithExamples = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -60,12 +60,20 @@ $content = $content -replace '(?m)^\s*root_secret_b64\s*=.*$', "root_secret_b64 
 $content = $content -replace '(?m)^\s*ed25519_seed_b64\s*=.*$', "ed25519_seed_b64 = `"$seed`""
 Set-Content -Path $Cfg -Value $content -Encoding utf8
 
-Write-Host "Init DB + comptes..."
-$args = @("--config", $Cfg, "init",
-  "--admin-user", $AdminUser, "--admin-pass", $AdminPass,
-  "--grader-user", $GraderUser, "--grader-pass", $GraderPass,
-  "--student-user", $StudentUser, "--student-pass", $StudentPass
-)
+Write-Host "Init DB..."
+$args = @("--config", $Cfg, "init")
+
+# Only add user credentials if provided
+if($AdminUser -and $AdminPass){
+  $args += @("--admin-user", $AdminUser, "--admin-pass", $AdminPass)
+}
+if($GraderUser -and $GraderPass){
+  $args += @("--grader-user", $GraderUser, "--grader-pass", $GraderPass)
+}
+if($StudentUser -and $StudentPass){
+  $args += @("--student-user", $StudentUser, "--student-pass", $StudentPass)
+}
+
 if($WithExamples){
   $args += @("--with-examples", "true")
 }else{
@@ -73,4 +81,12 @@ if($WithExamples){
 }
 
 & $Exe @args
+
+if(-not $AdminUser){
+  Write-Host ""
+  Write-Host "IMPORTANT: Aucun compte par defaut cree." -ForegroundColor Yellow
+  Write-Host "Au premier lancement, utilisez l'interface web pour creer le compte administrateur." -ForegroundColor Yellow
+  Write-Host ""
+}
+
 Write-Host "OK."

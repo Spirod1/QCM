@@ -81,23 +81,23 @@ enum Command {
 
     /// Initialize DB + create accounts (+ optional sample content)
     Init {
-        #[arg(long, default_value = "admin")]
-        admin_user: String,
-        #[arg(long, default_value = "admin123!")]
-        admin_pass: String,
+        #[arg(long)]
+        admin_user: Option<String>,
+        #[arg(long)]
+        admin_pass: Option<String>,
 
-        #[arg(long, default_value = "grader")]
-        grader_user: String,
-        #[arg(long, default_value = "grader123!")]
-        grader_pass: String,
+        #[arg(long)]
+        grader_user: Option<String>,
+        #[arg(long)]
+        grader_pass: Option<String>,
 
-        #[arg(long, default_value = "student")]
-        student_user: String,
-        #[arg(long, default_value = "student123!")]
-        student_pass: String,
+        #[arg(long)]
+        student_user: Option<String>,
+        #[arg(long)]
+        student_pass: Option<String>,
 
         /// Seed one example exam + one public training deck
-        #[arg(long, default_value_t = true)]
+        #[arg(long, default_value_t = false)]
         with_examples: bool,
     },
 
@@ -221,12 +221,12 @@ async fn main() -> Result<()> {
             with_examples,
         } => init_cmd(
             cfg,
-            &admin_user,
-            &admin_pass,
-            &grader_user,
-            &grader_pass,
-            &student_user,
-            &student_pass,
+            admin_user.as_deref(),
+            admin_pass.as_deref(),
+            grader_user.as_deref(),
+            grader_pass.as_deref(),
+            student_user.as_deref(),
+            student_pass.as_deref(),
             with_examples,
         )
         .await,
@@ -295,8 +295,9 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         // setup endpoints (no auth required)
         .route("/setup/status", get(auth::check_setup_status))
         .route("/setup/admin", post(auth::setup_first_admin))
-        // auth
-        .route("/login", post(auth::post_login_student))
+        // auth - unified login (auto-detects role)
+        .route("/login", post(auth::post_unified_login))
+        // deprecated role-specific logins (kept for backward compatibility)
         .route("/admin/login", post(auth::post_login_admin))
         .route("/grader/login", post(auth::post_login_grader))
         .route("/logout", post(auth::post_logout))
@@ -444,12 +445,12 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
 
 async fn init_cmd(
     cfg: config::Config,
-    admin_user: &str,
-    admin_pass: &str,
-    grader_user: &str,
-    grader_pass: &str,
-    student_user: &str,
-    student_pass: &str,
+    admin_user: Option<&str>,
+    admin_pass: Option<&str>,
+    grader_user: Option<&str>,
+    grader_pass: Option<&str>,
+    student_user: Option<&str>,
+    student_pass: Option<&str>,
     with_examples: bool,
 ) -> Result<()> {
     if let Some(parent) = cfg.db.path.parent() {
@@ -462,21 +463,38 @@ async fn init_cmd(
 
     let mut conn = db::conn(&pool)?;
 
-    // users
-    let admin_id = upsert_user(&mut conn, admin_user, "admin", admin_pass)?;
-    let _grader_id = upsert_user(&mut conn, grader_user, "grader", grader_pass)?;
-    let _student_id = upsert_user(&mut conn, student_user, "student", student_pass)?;
+    // Only create users if credentials are provided
+    let mut admin_id = None;
+    if let (Some(user), Some(pass)) = (admin_user, admin_pass) {
+        admin_id = Some(upsert_user(&mut conn, user, "admin", pass)?);
+    }
+    if let (Some(user), Some(pass)) = (grader_user, grader_pass) {
+        upsert_user(&mut conn, user, "grader", pass)?;
+    }
+    if let (Some(user), Some(pass)) = (student_user, student_pass) {
+        upsert_user(&mut conn, user, "student", pass)?;
+    }
 
     if with_examples {
         seed_training_deck(&cfg)?;
-        seed_example_exam(&cfg, &mut conn, admin_id)?;
+        if let Some(aid) = admin_id {
+            seed_example_exam(&cfg, &mut conn, aid)?;
+        }
     }
 
     println!("✅ Init terminé.");
-    println!(
-        "Comptes:\n  admin:   {} / {}\n  grader:  {} / {}\n  student: {} / {}",
-        admin_user, admin_pass, grader_user, grader_pass, student_user, student_pass
-    );
+    
+    if admin_user.is_some() {
+        println!(
+            "Comptes créés:\n  admin:   {} / {}\n  grader:  {} / {}\n  student: {} / {}",
+            admin_user.unwrap_or("N/A"), admin_pass.unwrap_or("N/A"), 
+            grader_user.unwrap_or("N/A"), grader_pass.unwrap_or("N/A"), 
+            student_user.unwrap_or("N/A"), student_pass.unwrap_or("N/A")
+        );
+    } else {
+        println!("Aucun compte créé. Utilisez l'interface web pour créer le premier administrateur.");
+    }
+    
     Ok(())
 }
 

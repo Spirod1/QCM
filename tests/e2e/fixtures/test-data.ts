@@ -1,6 +1,9 @@
 /**
  * Test data fixtures for E2E tests
  * Contains test users, exam data, and other test fixtures
+ * 
+ * NOTE: With unified login, users are created dynamically via setup or init script.
+ * These users should be created before running tests (e.g., via init command with test credentials).
  */
 
 export interface TestUser {
@@ -31,7 +34,11 @@ export interface TestCohort {
 }
 
 /**
- * Default test users matching the init.bat setup
+ * Test users - these should be created via init script with --with-examples flag
+ * or via the first-time setup flow before running E2E tests.
+ * 
+ * For E2E testing, create these users with:
+ * .\scripts\init.ps1 -AdminUser admin -AdminPass admin123! -GraderUser grader -GraderPass grader123! -StudentUser student -StudentPass student123! -WithExamples
  */
 export const TEST_USERS: Record<string, TestUser> = {
   admin: {

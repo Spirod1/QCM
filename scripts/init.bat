@@ -24,7 +24,7 @@ if not defined MFA_ENC_KEY (
   for /f "delims=" %%k in ('powershell -NoProfile -Command "$rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new(); $bytes = New-Object byte[] 32; $rng.GetBytes($bytes); $rng.Dispose(); [Convert]::ToBase64String($bytes)"') do set MFA_ENC_KEY=%%k
 )
 
-echo [INFO] Init DB + comptes (+ exemples)
+echo [INFO] Init DB (sans comptes par defaut - utilisez l'interface web pour creer le premier admin)
 bin\qcm_server.exe --config config\config.toml init
 if errorlevel 1 (
   echo [ERREUR] Init a echoue.
@@ -32,4 +32,7 @@ if errorlevel 1 (
 )
 
 echo [OK] Init termine.
+echo.
+echo IMPORTANT: Au premier lancement, utilisez l'interface web pour creer le compte administrateur.
+echo.
 exit /b 0
