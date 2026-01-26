@@ -1,0 +1,29 @@
+{
+  "name": "qcm-e2e-tests",
+  "version": "1.0.0",
+  "description": "End-to-End tests for QCM platform using Playwright",
+  "private": true,
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "playwright test --debug",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:chromium": "playwright test --project=chromium",
+    "test:e2e:firefox": "playwright test --project=firefox",
+    "test:e2e:webkit": "playwright test --project=webkit",
+    "playwright:install": "playwright install --with-deps"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.40.0",
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.0"
+  },
+  "keywords": [
+    "e2e",
+    "testing",
+    "playwright",
+    "qcm"
+  ],
+  "author": "",
+  "license": "MIT"
+}
