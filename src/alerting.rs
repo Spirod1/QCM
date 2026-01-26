@@ -12,9 +12,16 @@ use tracing::{error, info};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AlertConfig {
     pub enabled: bool,
+    #[serde(default)]
     pub channels: Vec<AlertChannel>,
+    #[serde(default)]
     pub thresholds: AlertThresholds,
+    #[serde(default = "default_cooldown_ms")]
     pub cooldown_ms: i64, // Avoid alert spam
+}
+
+fn default_cooldown_ms() -> i64 {
+    300000 // 5 minutes
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +59,18 @@ pub struct AlertThresholds {
     pub active_attempts_max: i64,  // Ex: 1000
     pub disk_usage_percent: f64,   // Ex: 90%
     pub memory_usage_percent: f64, // Ex: 85%
+}
+
+impl Default for AlertThresholds {
+    fn default() -> Self {
+        Self {
+            error_rate_percent: 5.0,
+            latency_p99_ms: 500,
+            active_attempts_max: 1000,
+            disk_usage_percent: 90.0,
+            memory_usage_percent: 85.0,
+        }
+    }
 }
 
 // ========================
