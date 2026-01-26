@@ -52,17 +52,22 @@ image = "0.25"
 
 # SSO dependencies
 quick-xml = "0.31"
-openssl = "0.10"
 flate2 = "1.0"
-reqwest = { version = "0.11", features = ["json"] }
+# TLS with AWS-LC-RS crypto backend (optimized assembly)
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rustls-pemfile = "2"
+webpki-roots = "0.26"
+# HTTP client - using reqwest 0.12+ for rustls 0.23 compatibility
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 jsonwebtoken = "9.0"
-ldap3 = "0.11"
+# LDAP with rustls TLS
+ldap3 = { version = "0.11", default-features = false, features = ["tls-rustls"] }
 chrono = "0.4"
 
 csv = "1.3"
 
-# Alerting dependencies
-lettre = "0.11"
+# Alerting dependencies - SMTP with rustls
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls-tls", "hostname", "builder"] }
 hmac = "0.12"
 hex = "0.4"
 lazy_static = "1.4"
