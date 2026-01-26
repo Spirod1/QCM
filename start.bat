@@ -12,7 +12,7 @@ REM Se placer dans le dossier du script (racine du projet)
 cd /d "%~dp0"
 
 echo ========================================
-echo  QCM Server - Demarrage automatique
+echo  QCM Server - Lancement automatique
 echo ========================================
 echo.
 
@@ -59,7 +59,6 @@ echo ========================================
 echo.
 
 REM Lancer le serveur
-set MFA_ENC_KEY=%MFA_ENC_KEY%
 bin\qcm_server.exe --config config\config.toml serve
 
 if errorlevel 1 (

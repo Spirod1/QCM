@@ -159,9 +159,12 @@ C:\QCM>start.bat
 **Solution manuelle** : Si vous devez lancer manuellement, générez et définissez la variable avant de lancer le serveur :
 
 ```powershell
-# PowerShell
-$env:MFA_ENC_KEY = (New-Object byte[] 32 | ForEach-Object { Get-Random -Maximum 256 } | ForEach-Object { [byte]$_ }) -join ','
-$env:MFA_ENC_KEY = [Convert]::ToBase64String([byte[]]($env:MFA_ENC_KEY -split ',' | ForEach-Object { [byte]$_ }))
+# PowerShell - génération simple et sécurisée
+$rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new()
+$bytes = New-Object byte[] 32
+$rng.GetBytes($bytes)
+$rng.Dispose()
+$env:MFA_ENC_KEY = [Convert]::ToBase64String($bytes)
 bin\qcm_server.exe serve
 ```
 
