@@ -21,7 +21,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0generate_secrets.ps1"
 REM --- Génération MFA_ENC_KEY si non définie ---
 if not defined MFA_ENC_KEY (
   echo [INFO] Generation MFA_ENC_KEY...
-  for /f "delims=" %%k in ('powershell -NoProfile -Command "[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))"') do set MFA_ENC_KEY=%%k
+  for /f "delims=" %%k in ('powershell -NoProfile -Command "$rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new(); $bytes = New-Object byte[] 32; $rng.GetBytes($bytes); $rng.Dispose(); [Convert]::ToBase64String($bytes)"') do set MFA_ENC_KEY=%%k
 )
 
 echo [INFO] Init DB + comptes (+ exemples)
