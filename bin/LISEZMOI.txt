@@ -1,0 +1,99 @@
+================================================================================
+                     UTILISATION DE QCM_SERVER.EXE
+================================================================================
+
+IMPORTANT : Les commandes comme "serve", "init", "admin" ne sont PAS des 
+commandes Windows standard. Ce sont des sous-commandes du programme 
+qcm_server.exe.
+
+SYNTAXE CORRECTE :
+------------------
+
+Au lieu de taper :
+  > serve              ❌ INCORRECT
+  > init               ❌ INCORRECT  
+  > admin              ❌ INCORRECT
+
+Utilisez la syntaxe complète :
+  > qcm_server.exe serve      ✓ CORRECT
+  > qcm_server.exe init       ✓ CORRECT
+  > qcm_server.exe admin      ✓ CORRECT
+
+IMPORTANT : REPERTOIRE DE TRAVAIL
+----------------------------------
+
+qcm_server.exe cherche les fichiers de configuration par rapport au 
+répertoire COURANT, pas par rapport à l'emplacement de l'exécutable.
+
+Vous devez TOUJOURS lancer qcm_server.exe depuis le dossier RACINE 
+du projet (là où se trouve config/config.toml).
+
+Exemple :
+  C:\QCM>bin\qcm_server.exe serve        ✓ CORRECT (depuis la racine)
+  C:\QCM\bin>qcm_server.exe serve        ❌ INCORRECT (depuis bin/)
+
+METHODE RECOMMANDEE : UTILISER start.bat
+-----------------------------------------
+
+Pour simplifier le démarrage, utilisez le script start.bat depuis le 
+dossier racine du projet :
+
+  C:\QCM>start.bat
+
+Ce script :
+  ✓ Se place automatiquement dans le bon répertoire
+  ✓ Génère automatiquement MFA_ENC_KEY (requis)
+  ✓ Initialise la base de données si nécessaire
+  ✓ Lance le serveur avec la configuration correcte
+  ✓ Affiche les informations de connexion
+
+COMPTES PAR DEFAUT
+------------------
+
+Après l'initialisation (scripts\init.bat ou start.bat), les comptes 
+suivants sont créés :
+
+  Administrateur :
+    Nom d'utilisateur : admin
+    Mot de passe      : admin123!
+
+  Correcteur :
+    Nom d'utilisateur : grader
+    Mot de passe      : grader123!
+
+  Étudiant :
+    Nom d'utilisateur : student
+    Mot de passe      : student123!
+
+⚠️  IMPORTANT : Changez ces mots de passe avant toute utilisation en 
+production !
+
+SCRIPTS UTILES (dans scripts/)
+-------------------------------
+
+  init.bat   - Initialise la base de données et crée les comptes
+  run.bat    - Lance le serveur (avec génération auto des clés)
+  stop.bat   - Arrête le serveur en cours d'exécution
+  build.bat  - Compile le projet (nécessite Rust)
+
+ERREURS COURANTES
+-----------------
+
+❌ "serve n'est pas reconnu en tant que commande..."
+   → Utilisez : qcm_server.exe serve
+
+❌ "Error: read config: config/config.toml ... Le chemin d'accès 
+    spécifié est introuvable"
+   → Lancez depuis le dossier racine, pas depuis bin/
+
+❌ "Error: MFA_ENC_KEY is required (32 bytes base64)"
+   → Utilisez start.bat ou run.bat qui génèrent cette clé automatiquement
+
+AIDE ET DOCUMENTATION
+---------------------
+
+Pour plus d'informations, consultez :
+  - README_FR.md (documentation complète en français)
+  - README.md (documentation en anglais)
+
+================================================================================

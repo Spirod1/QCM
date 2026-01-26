@@ -97,6 +97,109 @@ Ouvrez :
 
 ---
 
+## Problèmes courants (Windows)
+
+### Erreur : "serve n'est pas reconnu en tant que commande..."
+
+```
+'serve' n'est pas reconnu en tant que commande interne ou externe,
+un programme exécutable ou un fichier de commandes.
+```
+
+**Cause** : `serve`, `init`, `admin` ne sont pas des commandes Windows autonomes, ce sont des sous-commandes de `qcm_server.exe`.
+
+**Solution** : Utilisez la syntaxe complète avec l'exécutable :
+
+```bat
+bin\qcm_server.exe serve      # au lieu de : serve
+bin\qcm_server.exe init       # au lieu de : init
+bin\qcm_server.exe admin      # au lieu de : admin
+```
+
+**Recommandation** : Utilisez les scripts fournis (`start.bat`, `run.bat`, `init.bat`) qui gèrent automatiquement la syntaxe correcte.
+
+### Erreur : "Le chemin d'accès spécifié est introuvable"
+
+```
+C:\...\QCM\bin>qcm_server.exe serve
+Error: read config: config/config.toml
+Caused by:
+    Le chemin d'accès spécifié est introuvable. (os error 3)
+```
+
+**Cause** : `qcm_server.exe` cherche les fichiers de configuration (comme `config/config.toml`) par rapport au **répertoire courant**, pas par rapport à l'emplacement de l'exécutable.
+
+**Solution** : Lancez toujours `qcm_server.exe` depuis le **dossier racine** du projet :
+
+```bat
+# ✓ CORRECT - depuis la racine
+C:\QCM>bin\qcm_server.exe serve
+
+# ❌ INCORRECT - depuis bin/
+C:\QCM\bin>qcm_server.exe serve
+```
+
+**Recommandation** : Utilisez `start.bat` depuis le dossier racine - il se place automatiquement dans le bon répertoire.
+
+### Erreur : "MFA_ENC_KEY is required"
+
+```
+C:\...\QCM>bin\qcm_server.exe serve
+Error: MFA_ENC_KEY is required (32 bytes base64)
+```
+
+**Cause** : La variable d'environnement `MFA_ENC_KEY` n'est pas définie. Cette clé est requise pour le chiffrement des données MFA (authentification multi-facteurs).
+
+**Solution rapide** : Utilisez `start.bat` ou `run.bat` qui génèrent automatiquement cette clé :
+
+```bat
+C:\QCM>start.bat
+```
+
+**Solution manuelle** : Si vous devez lancer manuellement, générez et définissez la variable avant de lancer le serveur :
+
+```powershell
+# PowerShell - génération simple et sécurisée
+$rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new()
+$bytes = New-Object byte[] 32
+$rng.GetBytes($bytes)
+$rng.Dispose()
+$env:MFA_ENC_KEY = [Convert]::ToBase64String($bytes)
+bin\qcm_server.exe serve
+```
+
+Ou utilisez les scripts fournis :
+- `scripts\run.bat` : génère MFA_ENC_KEY et lance le serveur en arrière-plan
+- `start.bat` : génère MFA_ENC_KEY et lance le serveur au premier plan (plus simple)
+
+### Script start.bat - Méthode recommandée
+
+Pour éviter tous ces problèmes, utilisez le script `start.bat` situé à la racine du projet :
+
+```bat
+C:\QCM>start.bat
+```
+
+Ce script :
+- ✓ Se place automatiquement dans le bon répertoire
+- ✓ Génère `MFA_ENC_KEY` automatiquement si non définie
+- ✓ Initialise la base de données si elle n'existe pas encore
+- ✓ Lance le serveur avec la configuration correcte
+- ✓ Affiche les informations de connexion (URL + comptes par défaut)
+
+**Comptes par défaut créés lors de l'initialisation :**
+- **Administrateur** : `admin / admin123!`
+- **Correcteur** : `grader / grader123!`
+- **Étudiant** : `student / student123!`
+
+> ⚠️ **Important** : Changez ces mots de passe avant toute utilisation en production !
+
+### Fichier bin/LISEZMOI.txt
+
+Pour plus d'informations sur l'utilisation de `qcm_server.exe`, consultez le fichier `bin/LISEZMOI.txt` qui explique en détail la syntaxe correcte et les erreurs courantes.
+
+---
+
 ## TLS (optionnel v1)
 
 ### Générer un cert auto-signé
