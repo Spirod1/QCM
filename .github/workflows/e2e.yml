@@ -52,7 +52,11 @@ jobs:
       - name: Setup server binary
         run: |
           mkdir -p bin
-          cp target/release/qcm_server bin/qcm_server.exe || cp target/release/qcm_server bin/
+          if [ -f target/release/qcm_server.exe ]; then
+            cp target/release/qcm_server.exe bin/
+          elif [ -f target/release/qcm_server ]; then
+            cp target/release/qcm_server bin/
+          fi
       
       - name: Initialize database
         run: |
@@ -60,7 +64,11 @@ jobs:
           mkdir -p db data config
           
           # Initialize database with default config
-          bin/qcm_server.exe --config config/config.toml init || bin/qcm_server init
+          if [ -f bin/qcm_server.exe ]; then
+            bin/qcm_server.exe --config config/config.toml init
+          elif [ -f bin/qcm_server ]; then
+            bin/qcm_server --config config/config.toml init
+          fi
         continue-on-error: true
       
       - name: Run E2E tests

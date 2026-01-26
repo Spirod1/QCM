@@ -233,12 +233,12 @@ test.describe('Admin Flow Tests', () => {
       await page.waitForTimeout(1000);
       const errorIndicator = page.locator('.error, .alert-error, [role="alert"]');
       
-      if (await errorIndicator.count() > 0) {
-        expect(await errorIndicator.count()).toBeGreaterThan(0);
-      }
+      // Verify error message is displayed
+      const hasError = await errorIndicator.count() > 0;
+      expect(hasError).toBe(true);
     } catch (error) {
-      // Test passes if operation fails gracefully
-      expect(true).toBe(true);
+      // Test passes if operation fails with exception (form validation)
+      expect(error).toBeDefined();
     }
   });
 
@@ -251,12 +251,12 @@ test.describe('Admin Flow Tests', () => {
       await page.waitForTimeout(1000);
       const errorIndicator = page.locator('.error, .alert-error, [role="alert"]');
       
-      if (await errorIndicator.count() > 0) {
-        expect(await errorIndicator.count()).toBeGreaterThan(0);
-      }
+      // Verify error is displayed or import was rejected
+      const hasError = await errorIndicator.count() > 0;
+      expect(hasError).toBe(true);
     } catch (error) {
-      // Test passes if operation fails gracefully
-      expect(true).toBe(true);
+      // Test passes if operation fails with exception (validation error)
+      expect(error).toBeDefined();
     }
   });
 });

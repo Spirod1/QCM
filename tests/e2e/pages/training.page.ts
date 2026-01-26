@@ -186,7 +186,10 @@ export class TrainingPage {
   }
 
   /**
-   * Helper to parse statistic values
+   * Helper to parse statistic values from the UI
+   * Searches for elements containing any of the provided keywords and extracts numeric values
+   * @param keywords - Array of keyword strings to search for in the UI (e.g., 'total', 'cards')
+   * @returns The parsed numeric value, or 0 if not found
    */
   private async parseStatValue(...keywords: string[]): Promise<number> {
     for (const keyword of keywords) {

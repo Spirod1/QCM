@@ -175,13 +175,16 @@ export class ExamPage {
 
   /**
    * Manually submit/seal the exam
+   * Note: Accepts any browser confirmation dialogs automatically
    */
   async submitExam() {
+    // Set up dialog handler once before clicking
+    const dialogHandler = (dialog: any) => dialog.accept();
+    this.page.once('dialog', dialogHandler);
+    
     await this.submitButton.click();
     
-    // Confirm if there's a confirmation dialog
-    this.page.on('dialog', dialog => dialog.accept());
-    
+    // Wait for navigation to complete
     await this.page.waitForLoadState('networkidle');
   }
 
