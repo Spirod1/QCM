@@ -14,11 +14,34 @@ if not exist "db\qcm.sqlite" (
   if errorlevel 1 exit /b 1
 )
 
+REM --- Génération MFA_ENC_KEY si non définie ---
+if not defined MFA_ENC_KEY (
+  echo [INFO] Generation MFA_ENC_KEY...
+  for /f "delims=" %%k in ('powershell -NoProfile -Command "[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))"') do set MFA_ENC_KEY=%%k
+)
+
 echo [INFO] Lancement serveur...
-start "QCM Server" /D "%cd%" "bin\qcm_server.exe" --config "config\config.toml" serve
+echo [INFO] MFA_ENC_KEY definie.
+
+REM Lancer le serveur avec la variable d'environnement
+start "QCM Server" /D "%cd%" cmd /c "set MFA_ENC_KEY=%MFA_ENC_KEY% && bin\qcm_server.exe --config config\config.toml serve"
+
+REM Attendre un peu que le serveur démarre
+timeout /t 2 /nobreak >nul
+
+REM Vérifier si le port est ouvert
+netstat -an | findstr "8080" | findstr "LISTENING" >nul
+if errorlevel 1 (
+  echo [ERREUR] Le serveur n'a pas demarre. Verifiez les logs.
+  echo [INFO] Tentative de lancement au premier plan pour voir l'erreur:
+  set MFA_ENC_KEY=%MFA_ENC_KEY%
+  bin\qcm_server.exe --config config\config.toml serve
+  exit /b 1
+)
 
 REM Ouvre l'interface web (home)
 start "" "http://127.0.0.1:8080/"
 
-echo [OK] Serveur demarre. Utilisez stop.bat pour arreter.
+echo [OK] Serveur demarre sur http://127.0.0.1:8080
+echo [OK] Utilisez stop.bat pour arreter.
 exit /b 0
