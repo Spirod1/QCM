@@ -313,7 +313,6 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(exam_schedule::router())
         .merge(admin_alerts::router())
         .merge(srs::router())
-        .merge(sso::router())
         .merge(
             runs::router()
                 .route_layer(axum::middleware::from_fn_with_state(
