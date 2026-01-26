@@ -1,14 +1,19 @@
 #![allow(dead_code)]
 
+// Use native code modules from library to get proper linkage
+use qcm_server::native;
+use qcm_server::crypto;
+use qcm_server::randomize;
+use qcm_server::alerting;
+use qcm_server::qrcode;
+
 mod admin;
 mod admin_alerts;
-mod alerting;
 mod analytics;
 mod audit;
 mod auth;
 mod access_links;
 mod config;
-mod crypto;
 mod db;
 mod error;
 mod exam;
@@ -20,14 +25,11 @@ mod media;
 mod middleware;
 mod metrics;
 mod overload;
-mod native;
 mod http;
 mod models;
 mod mfa;
 mod ops;
 mod pack;
-mod qrcode;
-mod randomize;
 mod training;
 mod util;
 mod srs;
