@@ -1,10 +1,11 @@
 use crate::error::AppError;
-use crate::models::{Role, AuthContext};
+use crate::models::Role;
 use crate::state::AppState;
-use axum::{extract::{State, Path}, response::Json, routing::get, Router};
+use axum::{extract::State, response::Json, routing::get, Router};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use axum::http::StatusCode;
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
 /// SSO Provider information
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,7 +63,7 @@ pub async fn provision_sso_user(
     provider_id: &str,
     sso_data: &SsoUserData,
 ) -> Result<(i64, String), AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
     })?;
     
@@ -111,10 +112,10 @@ pub async fn provision_sso_user(
 pub async fn create_sso_session(
     state: &AppState,
     user_id: i64,
-    username: &str,
-    role: Role,
+    _username: &str,
+    _role: Role,
 ) -> Result<String, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
     })?;
     
@@ -143,7 +144,7 @@ pub async fn log_sso_event(
     success: bool,
     username: Option<&str>,
 ) -> Result<(), AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
     })?;
     
@@ -203,7 +204,7 @@ pub fn auto_provision_user(
     let mut rng = rand_core::OsRng;
     let mut random_pw = [0u8; 32];
     rng.fill_bytes(&mut random_pw);
-    let pw_hash = format!("sso_autoprovisioned_{}", base64::encode(&random_pw));
+    let pw_hash = format!("sso_autoprovisioned_{}", BASE64.encode(&random_pw));
 
     let user_storage_ns = uuid::Uuid::new_v4().to_string();
 

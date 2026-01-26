@@ -10,7 +10,7 @@ use axum::{
     http::StatusCode,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_SAFE_NO_PAD};
-use jsonwebtoken::{decode, decode_header, DecodingKey, Validation, Algorithm};
+use jsonwebtoken::{decode, DecodingKey, Validation, Algorithm};
 use serde::{Deserialize, Serialize};
 use sha2::{Sha256, Digest};
 
@@ -200,14 +200,14 @@ fn get_oidc_config(state: &AppState, provider_id: &str) -> Result<OidcConfig, Ap
 }
 
 /// Store OIDC state temporarily (simplified - use Redis/cache in production)
-async fn store_oidc_state(state: &AppState, oidc_state: &str, code_verifier: &str) -> Result<(), AppError> {
+async fn store_oidc_state(_state: &AppState, _oidc_state: &str, _code_verifier: &str) -> Result<(), AppError> {
     // For simplicity, store in memory (in production, use cache/session store)
     // This is a demonstration - in real implementation, store in Redis or similar
     Ok(())
 }
 
 /// Verify and retrieve code verifier
-async fn verify_and_get_verifier(state: &AppState, oidc_state: &str) -> Result<String, AppError> {
+async fn verify_and_get_verifier(_state: &AppState, _oidc_state: &str) -> Result<String, AppError> {
     // For simplicity, generate new verifier (in production, retrieve from cache)
     Ok(generate_code_verifier())
 }
@@ -271,8 +271,8 @@ async fn oidc_callback(
 
 /// OIDC logout endpoint
 async fn oidc_logout(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     Ok(Redirect::to("/"))
 }
@@ -306,7 +306,7 @@ impl OIDCClient {
         
         let mut state_bytes = [0u8; 32];
         rng.fill_bytes(&mut state_bytes);
-        let state = general_purpose::URL_SAFE_NO_PAD.encode(&state_bytes);
+        let _state = general_purpose::URL_SAFE_NO_PAD.encode(&state_bytes);
 
         let code_verifier = if self.config.use_pkce {
             let mut verifier_bytes = [0u8; 32];
@@ -317,7 +317,7 @@ impl OIDCClient {
         };
 
         // Calculate code_challenge from code_verifier
-        let code_challenge = if let Some(ref verifier) = code_verifier {
+        let _code_challenge = if let Some(ref verifier) = code_verifier {
             use sha2::{Sha256, Digest};
             let mut hasher = Sha256::new();
             hasher.update(verifier.as_bytes());
@@ -339,8 +339,8 @@ impl OIDCClient {
     /// Exchange authorization code for tokens
     pub async fn exchange_code(
         &self,
-        code: &str,
-        code_verifier: Option<&str>,
+        _code: &str,
+        _code_verifier: Option<&str>,
     ) -> Result<OIDCTokenResponse, AppError> {
         // TODO: Make token endpoint request
         Err(AppError::new(
@@ -351,7 +351,7 @@ impl OIDCClient {
     }
 
     /// Validate ID token
-    pub fn validate_id_token(&self, id_token: &str) -> Result<OIDCClaims, AppError> {
+    pub fn validate_id_token(&self, _id_token: &str) -> Result<OIDCClaims, AppError> {
         // TODO: Validate JWT signature and claims
         Err(AppError::new(
             StatusCode::NOT_IMPLEMENTED,

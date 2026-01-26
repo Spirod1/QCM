@@ -9,13 +9,13 @@ pub mod saml;
 use crate::error::AppError;
 use crate::models::OkResponse;
 use crate::state::AppState;
-use crate::util::{b64url_encode, now_ms};
+use crate::util::now_ms;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use rusqlite::{params, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use rusqlite::params;
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::sso::models::{CreateProviderRequest, ProviderListItem, SSOProtocol};
@@ -177,7 +177,7 @@ async fn list_providers_admin(
 
 async fn get_provider(
     State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    Path(_provider_id): Path<String>,
 ) -> Result<Json<models::SSOProvider>, AppError> {
     let _conn = map_db_err(crate::db::conn(&state.db))?;
     // Implementation similar to list_providers_admin but for single provider
@@ -189,9 +189,9 @@ async fn get_provider(
 }
 
 async fn update_provider(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
-    Json(req): Json<CreateProviderRequest>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
+    Json(_req): Json<CreateProviderRequest>,
 ) -> Result<Json<OkResponse>, AppError> {
     // Implementation to update provider
     Err(AppError::new(
@@ -276,8 +276,8 @@ async fn list_providers_public(
 // ===== CAS Endpoints =====
 
 async fn cas_login(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<String, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,
@@ -287,8 +287,8 @@ async fn cas_login(
 }
 
 async fn cas_callback(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<String, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,
@@ -298,8 +298,8 @@ async fn cas_callback(
 }
 
 async fn cas_logout(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<String, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,
@@ -311,8 +311,8 @@ async fn cas_logout(
 // ===== SAML Endpoints =====
 
 async fn saml_login(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<String, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,
@@ -322,8 +322,8 @@ async fn saml_login(
 }
 
 async fn saml_acs(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<String, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,
@@ -378,8 +378,8 @@ async fn saml_metadata(
 // ===== OIDC Endpoints =====
 
 async fn oidc_login(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<String, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,
@@ -389,8 +389,8 @@ async fn oidc_login(
 }
 
 async fn oidc_callback(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<String, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,
@@ -408,9 +408,9 @@ struct LDAPAuthRequest {
 }
 
 async fn ldap_auth(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
-    Json(req): Json<LDAPAuthRequest>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
+    Json(_req): Json<LDAPAuthRequest>,
 ) -> Result<Json<OkResponse>, AppError> {
     Err(AppError::new(
         StatusCode::NOT_IMPLEMENTED,

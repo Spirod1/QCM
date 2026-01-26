@@ -3,8 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::time;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
 // ========================
 // Configuration Structures
@@ -161,7 +160,7 @@ impl AlertType {
 // ========================
 
 #[derive(Debug, Clone, Serialize)]
-struct Alert {
+pub struct Alert {
     timestamp: i64,
     alert_type: AlertType,
     title: String,

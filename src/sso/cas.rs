@@ -27,7 +27,7 @@ impl CASClient {
         &self,
         ticket: &str,
     ) -> Result<CASValidationResponse, AppError> {
-        let validate_url = match self.config.version {
+        let _validate_url = match self.config.version {
             CASVersion::V1 => format!(
                 "{}/validate?ticket={}&service={}",
                 self.config.server_url,

@@ -3,7 +3,6 @@
 //! Ensures sensitive data is properly erased from memory,
 //! preventing compiler optimizations from removing the zeroing.
 
-use std::ptr;
 
 #[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
 extern "C" {

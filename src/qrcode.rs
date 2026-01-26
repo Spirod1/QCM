@@ -1,6 +1,6 @@
 use qrcode::{QrCode, render::svg};
 use qrcode::types::QrError;
-use image::{ImageBuffer, Luma, ImageError};
+use image::{ImageBuffer, Luma};
 use std::io::Cursor;
 
 /// Generate QR code as SVG string

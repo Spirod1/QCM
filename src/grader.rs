@@ -57,7 +57,7 @@ pub async fn get_sessions(
     Path(exam_version_id): Path<String>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<ExamRunRow>>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn
         .prepare(
             r#"SELECT r.run_id, r.started_at_ms, r.closed_at_ms,

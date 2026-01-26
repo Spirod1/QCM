@@ -16,7 +16,6 @@ use axum::{
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use uuid::Uuid;
 
 /// SRS card representing a learning item
@@ -188,7 +187,7 @@ pub async fn review_card(
     let quality = ReviewQuality::from_u8(req.quality)
         .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Invalid quality value".to_string()))?;
 
-    let mut conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
 
     // Get or create card
     let mut card = {

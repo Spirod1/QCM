@@ -1,9 +1,9 @@
 use crate::error::AppError;
-use crate::exam_state::{AttemptState, can_transition, require_state};
+use crate::exam_state::{AttemptState, require_state};
 use crate::models::*;
 use crate::util::{b64_std_encode, b64_std_decode, b64url_encode, now_ms};
 use crate::state::AppState;
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
-use std::sync::atomic::Ordering;
 
 
 fn status_locked() -> StatusCode {
@@ -66,7 +65,7 @@ pub async fn get_public_keys(
 pub async fn get_public_exams(
     State(state): State<crate::state::AppState>,
 ) -> Result<Json<Vec<ExamVersionSummary>>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn
         .prepare(
             r#"SELECT ev.exam_version_id, ev.title, ev.state, ev.duration_ms, ev.incident_mode, ev.score_visible_to_student,
@@ -164,7 +163,7 @@ pub async fn get_pack(
     ctx_opt: Option<axum::extract::Extension<AuthContext>>,
 ) -> Result<Response, AppError> {
     let ctx = require_student_ctx(ctx_opt)?;
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     let row = conn
         .query_row(
@@ -201,7 +200,7 @@ pub async fn post_preopen(
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     // Gate: exam must be ARMED or RUNNING (PREOPEN blocks; CLOSED blocks)
-    let (state_s, incident_mode, duration_ms, score_visible_to_student) =
+    let (_state_s, _incident_mode, duration_ms, score_visible_to_student) =
         exam_gate_for_preopen(&mut conn, &exam_version_id)?;
 
     let existing = conn
@@ -303,7 +302,7 @@ pub async fn post_ready(
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     // Gate: exam must be RUNNING and not in incident mode.
-    let (ev_state, incident_mode, duration_ms, score_visible_to_student) =
+    let (_ev_state, incident_mode, duration_ms, _score_visible_to_student) =
         exam_gate_for_ready(&mut conn, &exam_version_id)?;
     if incident_mode {
         return Err(AppError::new(status_locked(), "incident_mode", "Exam is temporarily locked.").with_retry_after_ms(5000));
@@ -328,7 +327,7 @@ pub async fn post_ready(
         .optional()
         .map_err(internal_err)?;
 
-    let (attempt_id, astate, started_at_opt, max_progress, writer_token_db, hb_secret_db, last_ack_seq, last_seen_ms_db) = row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+    let (attempt_id, astate, started_at_opt, max_progress, writer_token_db, hb_secret_db, _last_ack_seq, last_seen_ms_db) = row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
     let current_state = AttemptState::parse(&astate).ok_or_else(|| {
         AppError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -523,14 +522,14 @@ struct ResumeResponse {
 async fn post_resume(
     State(state): State<AppState>,
     Path(exam_version_id): Path<String>,
-    headers: HeaderMap,
+    _headers: HeaderMap,
     ctx_opt: Option<axum::extract::Extension<AuthContext>>,
     Json(body): Json<ResumeRequest>,
 ) -> Result<Json<ResumeResponse>, AppError> {
     let ctx = require_student_ctx(ctx_opt)?;
     let now = crate::util::now_ms();
 
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let row: Option<(String, i64, Option<String>, Option<i64>)> = conn
         .query_row(
             "SELECT state, max_progress, lockdown_reason, lockdown_at_ms
@@ -791,7 +790,7 @@ async fn get_exam_item(
 
     let ctx = require_student_ctx(ctx_opt)?;
     let writer = require_writer_token(&headers)?;
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let now = crate::util::now_ms();
 
     // Find the single active attempt for this user+exam (CDC invariant).
@@ -1233,7 +1232,7 @@ if state.cfg.cdc.durability.autosave_group_commit_enabled {
 }
 
 
-    let (_status, resp, idem) = match crate::http::idempotency::mutate_idempotent::<AutosaveResponse>(
+    let (_status, resp, _idem) = match crate::http::idempotency::mutate_idempotent::<AutosaveResponse>(
         &mut conn,
         &body.attempt_id,
         &req_id,
@@ -2111,7 +2110,7 @@ async fn ws_session(state: crate::state::AppState, ctx: AuthContext, exam_versio
 
     // verify writer token
     {
-        let mut conn = match crate::db::conn(&state.db) {
+        let conn = match crate::db::conn(&state.db) {
             Ok(c) => c,
             Err(_) => return,
         };
@@ -2154,7 +2153,7 @@ async fn ws_session(state: crate::state::AppState, ctx: AuthContext, exam_versio
                 }
                 last_seq = seq;
                 let now = now_ms();
-                let mut conn = match crate::db::conn(&state.db) {
+                let conn = match crate::db::conn(&state.db) {
                     Ok(c) => c,
                     Err(_) => continue,
                 };
@@ -2175,7 +2174,7 @@ async fn ws_session(state: crate::state::AppState, ctx: AuthContext, exam_versio
                     continue;
                 }
                 last_seq = seq;
-                let mut conn = match crate::db::conn(&state.db) {
+                let conn = match crate::db::conn(&state.db) {
                     Ok(c) => c,
                     Err(_) => continue,
                 };
@@ -2676,7 +2675,7 @@ fn build_attempt_orders(
     // choices order map (qid -> ordered choice ids)
     let mut choice_map = serde_json::Map::new();
     for (qid, _pos, _tags, choice_ids) in qs.iter() {
-        let mut per_q_seed = crate::crypto::sha256_bytes(&[seed_arr.to_vec(), qid.as_bytes().to_vec()].concat());
+        let per_q_seed = crate::crypto::sha256_bytes(&[seed_arr.to_vec(), qid.as_bytes().to_vec()].concat());
         let seed_u64 = u64::from_le_bytes(per_q_seed[0..8].try_into().unwrap());
         let mut ids = choice_ids.clone();
         crate::randomize::shuffle_with_seed(&mut ids, seed_u64);
@@ -2700,7 +2699,7 @@ fn make_unlock_token(
     max_progress: i64,
 ) -> Result<UnlockTokenV1, AppError> {
     // derive window key
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let seed_b64: String = conn
         .query_row(
             "SELECT attempt_seed_b64 FROM attempts WHERE attempt_id=?1",

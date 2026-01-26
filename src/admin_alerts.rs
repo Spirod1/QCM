@@ -57,7 +57,7 @@ async fn receive_alert(
         acknowledged_at_ms: None,
     };
     
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "INSERT INTO admin_alerts (alert_id, attempt_id, alert_type, severity, data_json, created_at_ms, acknowledged)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
@@ -122,7 +122,7 @@ async fn acknowledge_alert(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "UPDATE admin_alerts SET acknowledged=1, acknowledged_by=?1, acknowledged_at_ms=?2 WHERE alert_id=?3",
         params![ctx.user_id, crate::util::now_ms(), alert_id]

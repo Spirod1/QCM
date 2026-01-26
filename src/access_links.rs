@@ -375,7 +375,7 @@ pub async fn post_create_access_link(
     let aud = Audience::parse(req.audience.as_str())
         .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Audience invalide."))?;
 
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     // Ensure exam_version exists
     let exists: Option<String> = conn
@@ -459,7 +459,7 @@ pub async fn get_list_access_links(
     State(state): State<crate::state::AppState>,
     Path(exam_version_id): Path<String>,
 ) -> Result<Json<Vec<AccessLinkSummary>>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn
         .prepare(
             r#"SELECT link_id, exam_version_id, audience, code, active, max_uses, use_count, expires_at_ms, created_at_ms, created_by_user_id
@@ -496,7 +496,7 @@ pub async fn post_revoke_access_link(
     State(state): State<crate::state::AppState>,
     Path(link_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "UPDATE exam_access_links SET active=0 WHERE link_id=?1",
         params![link_id],
@@ -680,7 +680,7 @@ pub async fn get_access_link_qr(
     Path(link_id): Path<String>,
     Query(params): Query<QrCodeParams>,
 ) -> Result<impl IntoResponse, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     
     // Get the access link token
     let row: Result<(String, String), rusqlite::Error> = conn.query_row(

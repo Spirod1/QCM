@@ -133,7 +133,7 @@ pub async fn admin_list_runs(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -217,7 +217,7 @@ pub async fn admin_get_run(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -277,7 +277,7 @@ pub async fn admin_create_run(
         ));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -392,7 +392,7 @@ pub async fn admin_update_run(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -512,7 +512,7 @@ pub async fn admin_delete_run(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -571,7 +571,7 @@ pub async fn admin_open_run(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -613,7 +613,7 @@ pub async fn admin_close_run(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -655,7 +655,7 @@ pub async fn admin_cancel_run(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -700,7 +700,7 @@ pub async fn student_list_runs(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Student access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -764,7 +764,7 @@ pub async fn student_join_run(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Student access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error")
     })?;
     
@@ -887,7 +887,7 @@ pub async fn start_run_scheduler(state: AppState) {
         let conn_result = crate::db::conn(&state.db);
         
         match conn_result {
-            Ok(mut conn) => {
+            Ok(conn) => {
                 // Auto-open runs
                 match conn.execute(
                     "UPDATE exam_runs 
