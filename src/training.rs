@@ -29,18 +29,18 @@ struct DeckInfo {
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct DecksResponse {
+pub struct DecksResponse {
     decks: Vec<DeckInfo>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct StartRequest {
+pub struct StartRequest {
     deck_id: String,
     mode: String, // "all" | "mistakes"
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct StartResponse {
+pub struct StartResponse {
     session_id: String,
     seed_u64: u64,
     order: Vec<String>,
@@ -49,14 +49,14 @@ struct StartResponse {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct AnswerRequest {
+pub struct AnswerRequest {
     session_id: String,
     question_id: String,
     answer: Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AnswerResponse {
+pub struct AnswerResponse {
     is_correct: bool,
     correct: Value,
     explanation: String,
@@ -89,7 +89,7 @@ pub async fn get_decks(
     ctx: Option<axum::extract::Extension<crate::models::AuthContext>>,
 ) -> Result<Json<DecksResponse>, AppError> {
     let _ctx = require_student(ctx)?;
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn
         .prepare(
             "SELECT d.deck_id, d.title, (SELECT COUNT(*) FROM training_questions q WHERE q.deck_id=d.deck_id) AS cnt \
@@ -122,7 +122,7 @@ pub async fn post_start(
 ) -> Result<Json<StartResponse>, AppError> {
     let ctx = require_student(ctx)?;
     let now = now_ms();
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     if body.mode != "all" && body.mode != "mistakes" {
         return Err(AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Invalid mode."));
@@ -219,7 +219,7 @@ pub async fn post_start(
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct QuestionResponse {
+pub struct QuestionResponse {
     question_id: String,
     prompt: String,
     choices: Vec<String>,
@@ -234,7 +234,7 @@ pub async fn get_question(
     let session_id = q.get("session_id").cloned().ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Missing session_id."))?;
     let question_id = q.get("question_id").cloned().ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Missing question_id."))?;
 
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     let deck_id: String = conn
         .query_row(
@@ -468,7 +468,7 @@ pub async fn get_image_allowlist(
     State(state): State<crate::state::AppState>,
 ) -> Result<Json<ImageAllowlistResponse>, AppError> {
     let mut hosts: std::collections::HashSet<String> = state.cfg.training.image_allowlist_hosts.iter().cloned().collect();
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn.prepare("SELECT host FROM allowlist_images").map_err(internal_err)?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(internal_err)?;
     for row in rows {

@@ -254,10 +254,10 @@ pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn qcm_ct_eq_32_asm(a: *const u8, b: *const u8) -> i32 {
     // Branchless: always reads 32 bytes, OR-reduces XORs, then setz.
-    let mut t0: u64;
-    let mut t1: u64;
-    let mut t2: u64;
-    let mut t3: u64;
+    let mut _t0: u64;
+    let mut _t1: u64;
+    let mut _t2: u64;
+    let mut _t3: u64;
     let eq: u8;
     core::arch::asm!(
         "mov {t0}, [{a} + 0]",
@@ -275,10 +275,10 @@ pub unsafe extern "C" fn qcm_ct_eq_32_asm(a: *const u8, b: *const u8) -> i32 {
         "setz {eq}",
         a = in(reg) a,
         b = in(reg) b,
-        t0 = lateout(reg) t0,
-        t1 = lateout(reg) t1,
-        t2 = lateout(reg) t2,
-        t3 = lateout(reg) t3,
+        t0 = lateout(reg) _t0,
+        t1 = lateout(reg) _t1,
+        t2 = lateout(reg) _t2,
+        t3 = lateout(reg) _t3,
         eq = lateout(reg_byte) eq,
         options(nostack),
     );

@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use crate::error::AppError;
 use crate::models::{AuthContext, ExamDraftV1, ExamDraftQuestionV1, Role};
 use crate::util::{now_ms, b64url_encode};
@@ -67,7 +69,7 @@ pub async fn post_upsert_draft(
     let now = now_ms();
     let draft_json = serde_json::to_string(&body.draft).map_err(internal_err)?;
 
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let exists = conn
         .query_row("SELECT 1 FROM exams WHERE exam_id=?1", params![exam_id], |r| r.get::<_, i64>(0))
         .optional()
@@ -361,7 +363,7 @@ pub async fn post_arm(
 ) -> Result<Json<SimpleOk>, AppError> {
     // ctx already enforced by middleware (require_admin)
     let ctx = ctx;
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let updated = conn
         .execute(
             "UPDATE exam_versions SET state='ARMED' WHERE exam_version_id=?1 AND state='PREOPEN'",
@@ -382,7 +384,7 @@ pub async fn post_start(
 ) -> Result<Json<SimpleOk>, AppError> {
     // ctx already enforced by middleware (require_admin)
     let ctx = ctx;
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     // Prevent multiple concurrent runs for the same exam_version_id.
     let open_run: Option<String> = conn
@@ -446,7 +448,7 @@ pub async fn post_close(
 ) -> Result<Json<SimpleOk>, AppError> {
     // ctx already enforced by middleware (require_admin)
     let ctx = ctx;
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let updated = conn
         .execute(
             "UPDATE exam_versions SET state='CLOSED' WHERE exam_version_id=?1 AND state IN ('PREOPEN','ARMED','RUNNING')",
@@ -497,7 +499,7 @@ pub async fn post_incident(
 ) -> Result<Json<SimpleOk>, AppError> {
     // ctx already enforced by middleware (require_admin)
     let ctx = ctx;
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "UPDATE exam_versions SET incident_mode=?1 WHERE exam_version_id=?2",
         params![if body.enable { 1 } else { 0 }, exam_version_id],
@@ -570,8 +572,8 @@ pub struct StatsResponse {
 
 pub async fn get_stats(
     State(state): State<crate::state::AppState>,
-    Extension(ctx): Extension<AuthContext>,
-) -> Result<Json<StatsResponse>, AppError> {    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    Extension(_ctx): Extension<AuthContext>,
+) -> Result<Json<StatsResponse>, AppError> {    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let users = conn.query_row("SELECT COUNT(1) FROM users", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
     let exams = conn.query_row("SELECT COUNT(1) FROM exams", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
     let versions = conn.query_row("SELECT COUNT(1) FROM exam_versions", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
@@ -603,7 +605,7 @@ pub async fn get_exams(
     State(state): State<crate::state::AppState>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<AdminExamRow>>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn
         .prepare(
             r#"SELECT e.exam_id, e.title, e.updated_at_ms,
@@ -954,7 +956,7 @@ pub async fn get_exam_draft(
     Path(exam_version_id): Path<String>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<DraftGetResponse>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let exam_id = resolve_exam_id(&conn, &exam_version_id)?;
     let draft = load_exam_draft(&conn, &exam_id)?;
     Ok(Json(DraftGetResponse {
@@ -969,7 +971,7 @@ pub async fn post_exam_draft(
     Extension(ctx): Extension<AuthContext>,
     Json(body): Json<AdminDraftV1>,
 ) -> Result<Json<SimpleOk>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let exam_id = resolve_exam_id(&conn, &exam_version_id)?;
 
     let errors = validate_admin_draft(&body);
@@ -1005,7 +1007,7 @@ pub async fn post_validate_exam_draft(
     Path(exam_version_id): Path<String>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<DraftValidateResponse>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let exam_id = resolve_exam_id(&conn, &exam_version_id)?;
     let draft = load_exam_draft(&conn, &exam_id)?;
     let admin = to_admin_draft(&draft);
@@ -1357,7 +1359,7 @@ pub async fn get_export_exam_draft(
     Path(exam_version_id): Path<String>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Response, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let exam_id = resolve_exam_id(&conn, &exam_version_id)?;
     let draft = load_exam_draft(&conn, &exam_id)?;
     let payload = AdminDraftExportV1 {
@@ -1380,7 +1382,7 @@ pub async fn export_qcm(
     Extension(_ctx): Extension<AuthContext>,
     axum::extract::Query(params): axum::extract::Query<ExportParams>,
 ) -> Result<Response, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let exam_id = resolve_exam_id(&conn, &exam_version_id)?;
     let draft = load_exam_draft(&conn, &exam_id)?;
     let admin_draft = to_admin_draft(&draft);
@@ -1428,7 +1430,7 @@ pub async fn post_import_draft(
     Extension(ctx): Extension<AuthContext>,
     Json(body): Json<ImportDraftRequest>,
 ) -> Result<Json<ImportDraftResponse>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let txt = body.json.trim();
     if txt.is_empty() || txt.len() > 5_000_000 {
         return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON vide ou trop gros."));
@@ -1497,7 +1499,7 @@ pub async fn post_import_qcm(
     Extension(ctx): Extension<AuthContext>,
     Json(body): Json<ImportQcmRequest>,
 ) -> Result<Json<ImportQcmResponse>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     
     // Parse based on format
     let draft_obj = match body.format.as_str() {
@@ -1725,7 +1727,7 @@ pub async fn post_create_cohort(
         return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_name", "Cohort name too long (max 64)."));
     }
 
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let cohort_id = Uuid::new_v4().to_string();
     let now = now_ms();
 
@@ -1757,7 +1759,7 @@ pub async fn get_cohorts(
     State(state): State<crate::state::AppState>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<CohortListRow>>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     let mut stmt = conn
         .prepare(
@@ -1791,7 +1793,7 @@ pub async fn get_cohort_members(
     Path(cohort_id): Path<String>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<CohortMemberRow>>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     let exists: Option<String> = conn
         .query_row(
@@ -1837,7 +1839,7 @@ pub async fn get_cohort_members(
 pub async fn post_import_csv(
     State(state): State<AppState>,
     Path(cohort_id): Path<String>,
-    Extension(ctx): Extension<AuthContext>,
+    Extension(_ctx): Extension<AuthContext>,
     Json(body): Json<ImportCsvRequest>,
 ) -> Result<Json<ImportCsvResponse>, AppError> {
     use std::collections::{BTreeSet, HashSet};
@@ -2001,10 +2003,10 @@ pub async fn post_import_csv(
 pub async fn post_disable_user(
     State(state): State<AppState>,
     Path(user_id): Path<i64>,
-    Extension(ctx): Extension<AuthContext>,
+    Extension(_ctx): Extension<AuthContext>,
     Json(body): Json<DisableUserRequest>,
 ) -> Result<Json<DisableUserResponse>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     let disabled_i = if body.disabled { 1 } else { 0 };
     let changed = conn
@@ -2262,7 +2264,7 @@ pub async fn get_preview(
         return Err(AppError::new(StatusCode::FORBIDDEN, "admin_required", "Admin access required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     
     // Fetch exam version metadata
     let (title, duration_ms, state_str): (String, i64, String) = conn

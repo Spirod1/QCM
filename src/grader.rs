@@ -57,7 +57,7 @@ pub async fn get_sessions(
     Path(exam_version_id): Path<String>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<ExamRunRow>>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn
         .prepare(
             r#"SELECT r.run_id, r.started_at_ms, r.closed_at_ms,
@@ -576,7 +576,7 @@ pub async fn get_analytics(
         }
     };
 
-    let is_correct = |qtype: &str, correct_ids: &[String], student_ans: &Value| -> bool {
+    let is_correct = |qtype: &str, correct_ids: &[String], student_ans: &Value, answer_key_json: &str| -> bool {
         match qtype {
             "SCQ" | "TF" => {
                 if correct_ids.len() != 1 {
@@ -632,8 +632,10 @@ pub async fn get_analytics(
             }
             "MATCH" => {
                 let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-                let correct_pairs = correct_obj.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
-                let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+                let empty_correct_pairs = vec![];
+                let correct_pairs = correct_obj.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&empty_correct_pairs);
+                let empty_student_pairs = vec![];
+                let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&empty_student_pairs);
                 
                 if correct_pairs.is_empty() || correct_pairs.len() != student_pairs.len() {
                     return false;
@@ -650,8 +652,10 @@ pub async fn get_analytics(
             }
             "FILL" => {
                 let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-                let correct_blanks = correct_obj.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
-                let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+                let empty_correct_blanks = vec![];
+                let correct_blanks = correct_obj.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&empty_correct_blanks);
+                let empty_student_blanks = vec![];
+                let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&empty_student_blanks);
                 
                 if correct_blanks.is_empty() || correct_blanks.len() != student_blanks.len() {
                     return false;
@@ -729,7 +733,7 @@ pub async fn get_analytics(
                 .and_then(|m| m.get(&qidx))
                 .cloned()
                 .unwrap_or(json!({}));
-            if !is_correct(qtype, &correct_ids, &ans) {
+            if !is_correct(qtype, &correct_ids, &ans, answer_json) {
                 wrong_count += 1;
             }
         }

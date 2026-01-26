@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use axum::http::StatusCode;
 
 use crate::error::AppError;

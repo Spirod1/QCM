@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use axum::{extract::{Path, State}, Json, Router};
 use axum::routing::{get, post, put, delete};
 use axum::Extension;
@@ -107,7 +109,7 @@ async fn create_schedule(
         created_at_ms: now_ms(),
     };
     
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "INSERT INTO exam_schedules (schedule_id, exam_version_id, start_datetime_ms, end_datetime_ms, duration_ms, lobby_minutes, late_join_minutes, created_by, created_at_ms)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -169,7 +171,7 @@ async fn update_schedule(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "UPDATE exam_schedules SET start_datetime_ms=?1, end_datetime_ms=?2, duration_ms=?3, lobby_minutes=?4, late_join_minutes=?5
          WHERE schedule_id=?6 AND exam_version_id=?7",
@@ -214,7 +216,7 @@ async fn delete_schedule(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
     }
     
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "DELETE FROM exam_schedules WHERE schedule_id=? AND exam_version_id=?",
         params![schedule_id, exam_id]

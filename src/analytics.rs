@@ -1,14 +1,12 @@
 use crate::error::AppError;
 use crate::models::AuthContext;
 use crate::state::AppState;
-use crate::util::now_ms;
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::collections::HashMap;
 
 // ============================================================================
@@ -399,7 +397,7 @@ pub fn calculate_exam_analytics(
         run_filter
     );
     
-    let (total_attempts, sealed_attempts, total_violations): (i64, i64, i64) = if let Some(rid) = run_id {
+    let (total_attempts, sealed_attempts, _total_violations): (i64, i64, i64) = if let Some(rid) = run_id {
         conn.query_row(&query, params![exam_version_id, rid], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })
@@ -1064,7 +1062,7 @@ fn difficulty_to_color(difficulty: f64) -> String {
 }
 
 fn generate_csv_export(
-    conn: &Connection,
+    _conn: &Connection,
     exam_version_id: &str,
     analytics: &ExamAnalytics,
 ) -> Result<String, AppError> {

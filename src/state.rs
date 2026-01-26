@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use dashmap::DashMap;
 use tokio::time::{self, Duration};
 use tokio::sync::mpsc;
-use tracing::warn;
 use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
 use zeroize::Zeroizing;

@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 pub mod native;
 pub mod crypto;
 pub mod randomize;

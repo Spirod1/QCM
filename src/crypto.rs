@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use anyhow::{Context, Result};
 use base64::Engine;
 use ed25519_dalek::{Signature, Signer, Verifier};

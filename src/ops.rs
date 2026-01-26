@@ -21,7 +21,7 @@ pub async fn get_healthz() -> impl IntoResponse {
 }
 
 pub async fn get_readyz(State(state): State<crate::state::AppState>) -> Result<impl IntoResponse, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(|e| {
+    let conn = crate::db::conn(&state.db).map_err(|e| {
         AppError::new(StatusCode::SERVICE_UNAVAILABLE, "not_ready", format!("DB connection failed: {}", e))
     })?;
 

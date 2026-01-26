@@ -1,6 +1,8 @@
+#![allow(dead_code)]
+
 use crate::error::AppError;
 use crate::models::{LoginResponse, MfaConfirmRequest, MfaSetupResponse, MfaVerifyRequest, Role};
-use crate::util::{b64url_encode, now_ms};
+use crate::util::now_ms;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use axum::extract::State;
@@ -202,7 +204,7 @@ fn extract_pre_mfa(
     };
 
     let now = now_ms();
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let row = conn
         .query_row(
             r#"SELECT p.pre_session_id, p.user_id, p.role, p.expires_at_ms, u.username
@@ -424,7 +426,7 @@ async fn get_mfa_setup(
         return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden."));
     }
 
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let row = conn
         .query_row(
             "SELECT username, mfa_enabled, mfa_secret_enc FROM users WHERE user_id=?1",

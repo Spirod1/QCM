@@ -10,18 +10,17 @@
 //! - Associated data binding (AAD)
 
 use aes_gcm::{
-    aead::{Aead, KeyInit, Payload},
+    aead::Payload,
     Aes256Gcm, Nonce as AesNonce,
 };
 use chacha20poly1305::{
     aead::{Aead as ChachaAead, KeyInit as ChachaKeyInit, Payload as ChachaPayload},
     ChaCha20Poly1305, Nonce as ChaChaNonce,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use getrandom::getrandom;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Once;
-use tracing::{info, warn, error};
 
 /// Global nonce counter for preventing nonce reuse
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -97,8 +96,8 @@ pub fn detect_best_cipher() -> AeadCipher {
 /// The counter file stores the last used counter value. On restart, we load
 /// this value and add a safety margin to account for any crash during write.
 pub fn init_nonce_counter(path: &str) -> Result<(), CryptoError> {
-    use std::fs::{File, OpenOptions};
-    use std::io::{Read, Write, Seek, SeekFrom};
+    use std::fs::OpenOptions;
+    use std::io::Read;
     use std::path::Path;
     
     NONCE_INIT.call_once(|| {

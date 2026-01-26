@@ -1,5 +1,7 @@
+#![allow(dead_code)]
+
 use crate::error::AppError;
-use crate::models::{AuthContext, LoginRequest, LoginResponse, MeResponse, OkResponse, Role};
+use crate::models::{AuthContext, LoginRequest, LoginResponse, MeResponse, Role};
 use crate::util::{b64url_encode, now_ms};
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
@@ -112,7 +114,7 @@ pub async fn auth_middleware<B>(
 
     if let Some(token) = token_opt {
         let now = now_ms();
-        let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+        let conn = crate::db::conn(&state.db).map_err(internal_err)?;
         let row = conn
             .query_row(
                 r#"SELECT s.session_id, s.csrf_token, s.expires_at_ms, s.last_seen_ms,
@@ -512,7 +514,7 @@ pub async fn post_logout(
         None => return Ok(Json(crate::models::OkResponse { ok: true })),
     };
 
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let _ = conn.execute("DELETE FROM sessions WHERE session_id = ?1", params![sid]);
     let _ = conn.execute("DELETE FROM pre_mfa_sessions WHERE pre_session_id = ?1", params![sid]);
     Ok(Json(crate::models::OkResponse { ok: true }))
@@ -615,7 +617,7 @@ pub(crate) fn create_pre_mfa_session(
 pub async fn check_setup_status(
     State(state): State<crate::state::AppState>,
 ) -> Result<Json<crate::models::SetupStatus>, AppError> {
-    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
         .map_err(internal_err)?;

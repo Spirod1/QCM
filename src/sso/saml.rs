@@ -106,7 +106,7 @@ pub fn generate_authn_request(config: &SamlConfig, relay_state: &str) -> Result<
 
 /// Validate and parse SAML Response (simplified for demonstration)
 pub fn validate_saml_response(
-    config: &SamlConfig,
+    _config: &SamlConfig,
     saml_response_b64: &str,
 ) -> Result<SamlAssertion, AppError> {
     // Decode Base64
@@ -244,8 +244,8 @@ async fn saml_metadata(
 
 /// SAML logout endpoint (SLO)
 async fn saml_logout(
-    State(state): State<AppState>,
-    Path(provider_id): Path<String>,
+    State(_state): State<AppState>,
+    Path(_provider_id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     // Simplified logout - just redirect to home
     Ok(Redirect::to("/"))
@@ -286,7 +286,7 @@ impl SAMLServiceProvider {
     /// Validate SAML Response (assertion)
     pub fn validate_response(
         &self,
-        saml_response: &str,
+        _saml_response: &str,
     ) -> Result<SAMLAssertion, AppError> {
         // TODO: Implement SAML Response validation
         // This would parse XML, verify signatures, check timestamps

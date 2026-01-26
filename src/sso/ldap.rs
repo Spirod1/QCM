@@ -289,8 +289,8 @@ impl LDAPClient {
     /// Authenticate user with LDAP
     pub async fn authenticate(
         &self,
-        username: &str,
-        password: &str,
+        _username: &str,
+        _password: &str,
     ) -> Result<LDAPUser, AppError> {
         // TODO: Implement LDAP authentication
         // This would:
@@ -308,7 +308,7 @@ impl LDAPClient {
     }
 
     /// Search for user in LDAP directory
-    pub async fn search_user(&self, username: &str) -> Result<Option<LDAPUser>, AppError> {
+    pub async fn search_user(&self, _username: &str) -> Result<Option<LDAPUser>, AppError> {
         // TODO: Implement LDAP search
         Err(AppError::new(
             StatusCode::NOT_IMPLEMENTED,
@@ -320,8 +320,8 @@ impl LDAPClient {
     /// Check user group membership
     pub async fn check_group_membership(
         &self,
-        username: &str,
-        group: &str,
+        _username: &str,
+        _group: &str,
     ) -> Result<bool, AppError> {
         // TODO: Implement group membership check
         Err(AppError::new(

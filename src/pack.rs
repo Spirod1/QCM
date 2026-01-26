@@ -1,15 +1,15 @@
 use crate::crypto::{derive_attempt_key, derive_block_key, derive_exam_version_key, derive_window_key, sha256_b64};
 use crate::error::AppError;
-use crate::util::{b64_std_encode, now_ms};
+use crate::util::now_ms;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use rand_core::{OsRng, RngCore};
 use rusqlite::params;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"EXPKv1\0\0";
 const PACK_VERSION: u16 = 1;
@@ -81,7 +81,7 @@ pub fn build_attempt_pack(
     let attempt_key = derive_attempt_key(&exam_version_key, attempt_id, attempt_seed)
         .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
 
-    let mut conn = crate::db::conn(&state.db).map_err(|_| {
+    let conn = crate::db::conn(&state.db).map_err(|_| {
         AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
     })?;
 

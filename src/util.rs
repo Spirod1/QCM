@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use base64::Engine;
 
 pub fn now_ms() -> i64 {

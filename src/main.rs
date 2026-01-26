@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 mod admin;
 mod admin_alerts;
 mod alerting;
@@ -683,7 +685,7 @@ fn spawn_watchdog(state: crate::state::AppState) {
 
             let st = state.clone();
             let _ = tokio::task::spawn_blocking(move || {
-                let mut conn = match crate::db::conn(&st.db) {
+                let conn = match crate::db::conn(&st.db) {
                     Ok(c) => c,
                     Err(_) => return,
                 };
@@ -1571,7 +1573,7 @@ async fn start_metrics_watcher(state: state::AppState, config: alerting::AlertCo
 
 async fn check_alert_thresholds(state: &state::AppState, config: &alerting::AlertConfig) {
     // Check active attempts
-    if let Ok(mut conn) = db::conn(&state.db) {
+    if let Ok(conn) = db::conn(&state.db) {
         match conn.query_row::<i64, _, _>(
             "SELECT COUNT(*) FROM attempts WHERE state IN ('preopen', 'ready', 'in_progress')",
             [],
