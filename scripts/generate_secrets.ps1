@@ -20,14 +20,18 @@ $root = if ($m1.Success) { $m1.Groups[1].Value } else { "" }
 $seed = if ($m2.Success) { $m2.Groups[1].Value } else { "" }
 
 # Vérifie si ce sont des placeholders (AAAA...=)
-$needsRoot = $root -match '^A{16,}=?$'
-$needsSeed = $seed -match '^A{16,}=?$'
+$needsRoot = $root -match '^A{16,}=?$' -or $root -eq ""
+$needsSeed = $seed -match '^A{16,}=?$' -or $seed -eq ""
 
 if ($needsRoot -or $needsSeed) {
     Write-Host "[INFO] Secrets placeholder detectes -> generation..."
     
     function Generate-Secret {
-        $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+        # Méthode compatible PowerShell 5.1 et 7+
+        $rng = [System.Security.Cryptography.RNGCryptoServiceProvider]::new()
+        $bytes = New-Object byte[] 32
+        $rng.GetBytes($bytes)
+        $rng.Dispose()
         return [Convert]::ToBase64String($bytes)
     }
     
