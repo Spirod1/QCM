@@ -39,6 +39,13 @@ Complete deployment guide for production installation of the QCM examination pla
 - **Nginx**: 1.18+ (reverse proxy)
 - **Certbot**: Latest (for Let's Encrypt SSL)
 
+### Cryptography
+The server uses **Rustls with AWS-LC-RS**, a memory-safe TLS implementation featuring:
+- **Optimized assembly code** (AVX-512 on x86-64, NEON on ARM)
+- **FIPS 140-3 compliance** available for regulated environments
+- **No system dependencies required** - fully self-contained binary
+- **Enhanced security** through Rust's memory safety guarantees
+
 ### Supported Platforms
 - ✅ Ubuntu 22.04 LTS
 - ✅ Debian 12
@@ -60,7 +67,6 @@ sudo apt update && sudo apt upgrade -y
 sudo apt install -y \
   build-essential \
   pkg-config \
-  libssl-dev \
   curl \
   git \
   ufw \
@@ -74,7 +80,6 @@ sudo dnf install -y \
   gcc \
   gcc-c++ \
   make \
-  openssl-devel \
   curl \
   git \
   firewalld \
