@@ -1,9 +1,8 @@
-#include <stdint.h>
-#include <stddef.h>
+#include "qcm_native.h"
 
 // Secure memory zeroing that cannot be optimized away
 // Uses volatile to prevent compiler optimization
-__attribute__((noinline))
+QCM_NOINLINE
 void secure_zero_c(uint8_t* ptr, size_t len) {
     if (!ptr) return;
     
@@ -13,5 +12,5 @@ void secure_zero_c(uint8_t* ptr, size_t len) {
     }
     
     // Memory barrier hint (compiler fence)
-    __asm__ __volatile__("" ::: "memory");
+    QCM_MEMORY_BARRIER();
 }
