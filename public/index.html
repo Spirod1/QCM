@@ -4,12 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QCM Platform v1</title>
+  <!-- Apple Design System CSS -->
+  <link rel="stylesheet" href="/static/css/apple-design-system.css">
+  <link rel="stylesheet" href="/static/css/apple-components.css">
+  <link rel="stylesheet" href="/static/css/apple-layouts.css">
+  <link rel="stylesheet" href="/static/css/apple-animations.css">
+  <link rel="stylesheet" href="/static/css/error-toast.css">
+  <link rel="stylesheet" href="/static/css/media-upload.css">
+  <link rel="stylesheet" href="/static/css/dark-mode.css">
+  <!-- Legacy CSS -->
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/css/apple-design.css">
   <link rel="stylesheet" href="/static/css/sso.css">
   <link rel="stylesheet" href="/static/css/admin.css">
   <link rel="stylesheet" href="/static/css/admin-ui.css">
   <link rel="stylesheet" href="/static/css/preview.css">
+  <link rel="stylesheet" href="/static/css/question-types.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Aller au contenu</a>
@@ -49,6 +59,18 @@
     <span class="muted">Sécurité: CSP stricte, pas de framework front, mode EXAM = aucune réponse correcte côté client.</span>
   </footer>
 
+  <!-- Apple Interactions & Core -->
+  <script defer src="/static/js/apple-interactions.js"></script>
+  <script defer src="/static/js/form-validation.js"></script>
+  <script defer src="/static/js/media-preview.js"></script>
+  
+  <!-- Dashboards -->
+  <script defer src="/static/js/dashboard-admin.js"></script>
+  <script defer src="/static/js/dashboard-student.js"></script>
+  <script defer src="/static/js/dashboard-grader.js"></script>
+  <script defer src="/static/js/exam-interface.js"></script>
+  
+  <!-- Legacy Scripts -->
   <script defer src="/static/js/admin-utils.js"></script>
   <script defer src="/static/js/toast.js"></script>
   <script defer src="/static/js/error-handler.js"></script>
