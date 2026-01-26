@@ -1836,6 +1836,85 @@ async function enterServerLockdown(details){
     else if(state.view === "grader") await renderGrader();
   }
 
+  // ---- First-time setup ----
+  async function checkFirstLaunch(){
+    try {
+      const resp = await api.getJson("/setup/status");
+      if(resp && resp.needs_setup){
+        renderFirstAdminSetup();
+        return true;
+      }
+      return false;
+    } catch(e) {
+      console.error("Error checking setup status:", e);
+      return false;
+    }
+  }
+
+  function renderFirstAdminSetup(){
+    const app = $("#app");
+    app.innerHTML = "";
+    
+    const card = el("div", {class:"card"});
+    card.appendChild(el("h2", {text:"Bienvenue ! 🎓"}));
+    card.appendChild(el("p", {text:"Aucun utilisateur n'existe dans la base de données."}));
+    card.appendChild(el("p", {text:"Créez votre compte administrateur pour commencer :"}));
+    
+    const form = el("div", {});
+    const email = el("input", {id:"setupEmail", type:"email", placeholder:"admin@example.com"});
+    const password = el("input", {id:"setupPassword", type:"password", placeholder:"Mot de passe (min. 8 caractères)"});
+    const confirmPassword = el("input", {id:"setupConfirmPassword", type:"password", placeholder:"Confirmer le mot de passe"});
+    
+    const output = el("div", {});
+    
+    const btn = el("button", {class:"btn", text:"Créer le compte administrateur", onclick: async () => {
+      output.innerHTML = "";
+      
+      if(!email.value || !email.value.includes('@')){
+        output.appendChild(el("div", {class:"alert danger", text:"Email invalide."}));
+        return;
+      }
+      if(password.value.length < 8){
+        output.appendChild(el("div", {class:"alert danger", text:"Le mot de passe doit contenir au moins 8 caractères."}));
+        return;
+      }
+      if(password.value !== confirmPassword.value){
+        output.appendChild(el("div", {class:"alert danger", text:"Les mots de passe ne correspondent pas."}));
+        return;
+      }
+      
+      try {
+        const resp = await api.postJson("/setup/admin", {
+          email: email.value,
+          password: password.value
+        });
+        
+        if(resp && resp.session_token){
+          api.setToken(resp.session_token);
+        }
+        
+        await loadMe();
+        output.appendChild(el("div", {class:"alert ok", text:"Compte administrateur créé avec succès !"}));
+        
+        await sleep(1000);
+        setView("admin");
+      } catch(e) {
+        output.appendChild(el("div", {class:"alert danger", text:"Erreur: " + e.message}));
+      }
+    }});
+    
+    form.appendChild(el("label", {text:"Email"})); form.appendChild(email);
+    form.appendChild(el("label", {text:"Mot de passe"})); form.appendChild(password);
+    form.appendChild(el("label", {text:"Confirmer le mot de passe"})); form.appendChild(confirmPassword);
+    form.appendChild(el("div", {class:"spacer"}));
+    form.appendChild(btn);
+    
+    card.appendChild(form);
+    card.appendChild(output);
+    
+    app.appendChild(card);
+  }
+
   // boot
   api.loadToken();
   (async()=>{
@@ -1848,88 +1927,6 @@ async function enterServerLockdown(details){
     }
   })();
 })();
-
-// Check if system needs first-time admin setup
-async function checkFirstLaunch(){
-  try {
-    const resp = await api.getJson("/setup/status");
-    if(resp && resp.needs_setup){
-      renderFirstAdminSetup();
-      return true;
-    }
-    return false;
-  } catch(e) {
-    console.error("Error checking setup status:", e);
-    return false;
-  }
-}
-
-// Render first-time admin setup form
-function renderFirstAdminSetup(){
-  const app = $("#app");
-  app.innerHTML = "";
-  
-  const card = el("div", {class:"card"});
-  card.appendChild(el("h2", {text:"Bienvenue ! 🎓"}));
-  card.appendChild(el("p", {text:"Aucun utilisateur n'existe dans la base de données."}));
-  card.appendChild(el("p", {text:"Créez votre compte administrateur pour commencer :"}));
-  
-  const form = el("div", {});
-  const email = el("input", {id:"setupEmail", type:"email", placeholder:"admin@example.com"});
-  const password = el("input", {id:"setupPassword", type:"password", placeholder:"Mot de passe (min. 8 caractères)"});
-  const confirmPassword = el("input", {id:"setupConfirmPassword", type:"password", placeholder:"Confirmer le mot de passe"});
-  
-  const output = el("div", {});
-  
-  const btn = el("button", {class:"btn", text:"Créer le compte administrateur", onclick: async () => {
-    output.innerHTML = "";
-    
-    // Validate inputs
-    if(!email.value || !email.value.includes('@')){
-      output.appendChild(el("div", {class:"alert danger", text:"Email invalide."}));
-      return;
-    }
-    if(password.value.length < 8){
-      output.appendChild(el("div", {class:"alert danger", text:"Le mot de passe doit contenir au moins 8 caractères."}));
-      return;
-    }
-    if(password.value !== confirmPassword.value){
-      output.appendChild(el("div", {class:"alert danger", text:"Les mots de passe ne correspondent pas."}));
-      return;
-    }
-    
-    try {
-      const resp = await api.postJson("/setup/admin", {
-        email: email.value,
-        password: password.value
-      });
-      
-      if(resp && resp.session_token){
-        api.setToken(resp.session_token);
-      }
-      
-      await loadMe();
-      output.appendChild(el("div", {class:"alert ok", text:"Compte administrateur créé avec succès !"}));
-      
-      // Wait a moment then redirect to admin view
-      await sleep(1000);
-      setView("admin");
-    } catch(e) {
-      output.appendChild(el("div", {class:"alert danger", text:"Erreur: " + e.message}));
-    }
-  }});
-  
-  form.appendChild(el("label", {text:"Email"})); form.appendChild(email);
-  form.appendChild(el("label", {text:"Mot de passe"})); form.appendChild(password);
-  form.appendChild(el("label", {text:"Confirmer le mot de passe"})); form.appendChild(confirmPassword);
-  form.appendChild(el("div", {class:"spacer"}));
-  form.appendChild(btn);
-  
-  card.appendChild(form);
-  card.appendChild(output);
-  
-  app.appendChild(card);
-}
 
 function newRequestId(){
   // UUID v4 via crypto.getRandomValues (no deps)
