@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use crate::error::AppError;
 use crate::models::{LoginResponse, MfaConfirmRequest, MfaSetupResponse, MfaVerifyRequest, Role};
 use crate::util::now_ms;

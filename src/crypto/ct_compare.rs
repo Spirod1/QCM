@@ -3,6 +3,8 @@
 //! Uses native ASM/C implementations via FFI for maximum security.
 //! Prevents timing attacks on cryptographic operations.
 
+#![allow(dead_code)]
+
 // ASM functions (only available on x86_64 with NASM)
 #[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
 extern "C" {

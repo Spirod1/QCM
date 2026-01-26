@@ -1,6 +1,8 @@
 //! User Accommodations Module (CDC §28)
 //! 
 //! Provides accessibility accommodations for users with special needs.
+
+#![allow(dead_code)]
 //! Includes time extensions, extra breaks, and other accessibility features.
 
 use crate::db;

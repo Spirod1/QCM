@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use crate::error::AppError;
 use crate::models::{AuthContext, ExamDraftV1, ExamDraftQuestionV1, Role};
 use crate::util::{now_ms, b64url_encode};

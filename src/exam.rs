@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use crate::error::AppError;
 use crate::exam_state::{AttemptState, require_state};
 use crate::models::*;

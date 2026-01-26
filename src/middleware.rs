@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, Method, Request};
 use axum::middleware::Next;

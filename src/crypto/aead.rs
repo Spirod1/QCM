@@ -10,7 +10,7 @@
 //! - Associated data binding (AAD)
 
 use aes_gcm::{
-    aead::{Aead, KeyInit, Payload},
+    aead::Payload,
     Aes256Gcm, Nonce as AesNonce,
 };
 use chacha20poly1305::{
@@ -97,7 +97,7 @@ pub fn detect_best_cipher() -> AeadCipher {
 /// this value and add a safety margin to account for any crash during write.
 pub fn init_nonce_counter(path: &str) -> Result<(), CryptoError> {
     use std::fs::OpenOptions;
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::path::Path;
     
     NONCE_INIT.call_once(|| {

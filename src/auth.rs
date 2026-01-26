@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use crate::error::AppError;
 use crate::models::{AuthContext, LoginRequest, LoginResponse, MeResponse, Role};
 use crate::util::{b64url_encode, now_ms};

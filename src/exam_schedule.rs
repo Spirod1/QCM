@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use axum::{extract::{Path, State}, Json, Router};
 use axum::routing::{get, post, put, delete};
 use axum::Extension;

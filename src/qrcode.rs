@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use qrcode::{QrCode, render::svg};
 use qrcode::types::QrError;
 use image::{ImageBuffer, Luma};

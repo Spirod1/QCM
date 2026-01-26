@@ -29,18 +29,18 @@ struct DeckInfo {
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct DecksResponse {
+pub struct DecksResponse {
     decks: Vec<DeckInfo>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct StartRequest {
+pub struct StartRequest {
     deck_id: String,
     mode: String, // "all" | "mistakes"
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct StartResponse {
+pub struct StartResponse {
     session_id: String,
     seed_u64: u64,
     order: Vec<String>,
@@ -49,14 +49,14 @@ struct StartResponse {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct AnswerRequest {
+pub struct AnswerRequest {
     session_id: String,
     question_id: String,
     answer: Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AnswerResponse {
+pub struct AnswerResponse {
     is_correct: bool,
     correct: Value,
     explanation: String,
@@ -219,7 +219,7 @@ pub async fn post_start(
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct QuestionResponse {
+pub struct QuestionResponse {
     question_id: String,
     prompt: String,
     choices: Vec<String>,
