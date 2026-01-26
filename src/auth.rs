@@ -383,6 +383,114 @@ pub async fn post_login_grader(
     login_with_role(state, body, Role::Grader).await
 }
 
+/// Unified login endpoint - accepts any role and auto-detects from database
+pub async fn post_unified_login(
+    State(state): State<crate::state::AppState>,
+    headers: HeaderMap,
+    Json(body): Json<LoginRequest>,
+) -> Result<(HeaderMap, Json<LoginResponse>), AppError> {
+    crate::middleware::rate_limit::check_login(&headers, &body.identifier)?;
+
+    unified_login(state, body).await
+}
+
+async fn unified_login(
+    state: crate::state::AppState,
+    body: LoginRequest,
+) -> Result<(HeaderMap, Json<LoginResponse>), AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let row = conn
+        .query_row(
+            "SELECT user_id, pw_hash, role, mfa_enabled, disabled FROM users WHERE username=?1 OR email=?1 OR student_id=?1",
+            params![body.identifier],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?)),
+        )
+        .optional()
+        .map_err(internal_err)?;
+
+    let (user_id, pw_hash, role_s, mfa_enabled_i64, disabled_i64) = match row {
+        Some(r) => r,
+        None => {
+            return Err(AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid credentials."));
+        }
+    };
+
+    let role = match role_s.as_str() {
+        "admin" => Role::Admin,
+        "grader" => Role::Grader,
+        _ => Role::Student,
+    };
+    
+    if disabled_i64 != 0 {
+        return Err(AppError::new(StatusCode::FORBIDDEN, "disabled", "Account disabled."));
+    }
+    if !verify_password(&pw_hash, &body.password) {
+        return Err(AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid credentials."));
+    }
+
+    // CDC Step22: MFA enforcement is role-driven by config (security.mfa_required_for_roles).
+    if role_requires_mfa(&state.cfg.security, &role) {
+        let next = if mfa_enabled_i64 != 0 { "verify" } else { "setup" };
+        let (pre_session_id, csrf_token) =
+            create_pre_mfa_session(&mut conn, user_id, role.clone(), state.cfg.security.mfa_pre_session_ttl_minutes, state.cfg.security.single_session_per_user).map_err(internal_err)?;
+
+        let mut headers = HeaderMap::new();
+        if state.cfg.security.auth_mode == "cookie" {
+            let max_age_s = (state.cfg.security.mfa_pre_session_ttl_minutes as i64) * 60;
+            let mut cookie = format!(
+                "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
+                state.cfg.security.cookie_name, pre_session_id, state.cfg.security.cookie_same_site, max_age_s
+            );
+            if state.cfg.security.cookie_secure {
+                cookie.push_str("; Secure");
+            }
+            headers.insert("set-cookie", cookie.parse().unwrap());
+        }
+
+        let resp = LoginResponse {
+            csrf_token: Some(csrf_token.clone()),
+            session_token: if state.cfg.security.auth_mode == "header" {
+                Some(pre_session_id.clone())
+            } else {
+                None
+            },
+            role: role.as_str().to_string(),
+            mfa_next: Some(next.to_string()),
+            mfa_backup_codes: None,
+        };
+        return Ok((headers, Json(resp)));
+    }
+
+    let (session_id, csrf_token) = create_session(&mut conn, user_id, state.cfg.security.session_ttl_minutes, state.cfg.security.single_session_per_user)
+        .map_err(internal_err)?;
+
+    let mut headers = HeaderMap::new();
+    if state.cfg.security.auth_mode == "cookie" {
+        let max_age_s = (state.cfg.security.session_ttl_minutes as i64) * 60;
+        let mut cookie = format!(
+            "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
+            state.cfg.security.cookie_name, session_id, state.cfg.security.cookie_same_site, max_age_s
+        );
+        if state.cfg.security.cookie_secure {
+            cookie.push_str("; Secure");
+        }
+        headers.insert("set-cookie", cookie.parse().unwrap());
+    }
+
+    let resp = LoginResponse {
+        csrf_token: Some(csrf_token.clone()),
+        session_token: if state.cfg.security.auth_mode == "header" {
+            Some(session_id.clone())
+        } else {
+            None
+        },
+        role: role.as_str().to_string(),
+        mfa_next: None,
+        mfa_backup_codes: None,
+    };
+    Ok((headers, Json(resp)))
+}
+
 async fn login_with_role(
     state: crate::state::AppState,
     body: LoginRequest,

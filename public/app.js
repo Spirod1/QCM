@@ -653,19 +653,16 @@ function getQuestion(idx){
     const row = el("div", {class:"row"});
     const col = el("div", {class:"col"});
     const form = el("div", {});
-    const roleSel = el("select", {id:"loginRole"},
-      el("option", {value:"student", text:"Étudiant"}),
-      el("option", {value:"admin", text:"Admin"}),
-      el("option", {value:"grader", text:"Correcteur"})
-    );
-    const user = el("input", {id:"loginUser", placeholder:"username"});
-    const pass = el("input", {id:"loginPass", placeholder:"password", type:"password"});
+    
+    // Unified login - no role selector
+    const user = el("input", {id:"loginUser", placeholder:"Email, username ou n° étudiant"});
+    const pass = el("input", {id:"loginPass", placeholder:"Mot de passe", type:"password"});
     const btn = el("button", {class:"btn", text:"Se connecter", onclick: async () => {
-      await doLogin(roleSel.value, user.value, pass.value, card);
+      await doUnifiedLogin(user.value, pass.value, card);
     }});
-    form.appendChild(el("label",{text:"Rôle"})); form.appendChild(roleSel);
-    form.appendChild(el("label",{text:"Username"})); form.appendChild(user);
-    form.appendChild(el("label",{text:"Password"})); form.appendChild(pass);
+    
+    form.appendChild(el("label",{text:"Identifiant"})); form.appendChild(user);
+    form.appendChild(el("label",{text:"Mot de passe"})); form.appendChild(pass);
     form.appendChild(el("div", {class:"spacer"}));
     form.appendChild(btn);
     col.appendChild(form);
@@ -680,6 +677,27 @@ function getQuestion(idx){
     return card;
   }
 
+  async function doUnifiedLogin(identifier, password, card){
+    try{
+      // Unified endpoint for all roles
+      const resp = await api.postJson("/login", {identifier, password});
+      if(resp && resp.session_token){
+        api.setToken(resp.session_token);
+      }
+      await loadMe();
+      card.appendChild(el("div",{class:"alert ok", text:"Connecté."}));
+      
+      // Automatic redirection based on role
+      const role = resp.role;
+      if(role === "admin") setView("admin");
+      else if(role === "grader") setView("grader");
+      else setView("exam"); // student by default
+    }catch(e){
+      card.appendChild(el("div",{class:"alert danger", text:"Erreur: " + e.message}));
+    }
+  }
+
+  // Legacy function kept for backward compatibility (deprecated)
   async function doLogin(role, username, password, card){
     try{
       const path = role === "admin" ? "/admin/login" : (role === "grader" ? "/grader/login" : "/login");
@@ -1820,8 +1838,99 @@ async function enterServerLockdown(details){
 
   // boot
   api.loadToken();
-  loadMe().then(() => render()).catch(() => render());
+  (async()=>{
+    await loadMe().catch(() => {});
+    
+    // Check if first-time setup is needed
+    const needsSetup = await checkFirstLaunch().catch(() => false);
+    if(!needsSetup) {
+      render();
+    }
+  })();
 })();
+
+// Check if system needs first-time admin setup
+async function checkFirstLaunch(){
+  try {
+    const resp = await api.getJson("/setup/status");
+    if(resp && resp.needs_setup){
+      renderFirstAdminSetup();
+      return true;
+    }
+    return false;
+  } catch(e) {
+    console.error("Error checking setup status:", e);
+    return false;
+  }
+}
+
+// Render first-time admin setup form
+function renderFirstAdminSetup(){
+  const app = $("#app");
+  app.innerHTML = "";
+  
+  const card = el("div", {class:"card"});
+  card.appendChild(el("h2", {text:"Bienvenue ! 🎓"}));
+  card.appendChild(el("p", {text:"Aucun utilisateur n'existe dans la base de données."}));
+  card.appendChild(el("p", {text:"Créez votre compte administrateur pour commencer :"}));
+  
+  const form = el("div", {});
+  const email = el("input", {id:"setupEmail", type:"email", placeholder:"admin@example.com"});
+  const password = el("input", {id:"setupPassword", type:"password", placeholder:"Mot de passe (min. 8 caractères)"});
+  const confirmPassword = el("input", {id:"setupConfirmPassword", type:"password", placeholder:"Confirmer le mot de passe"});
+  
+  const output = el("div", {});
+  
+  const btn = el("button", {class:"btn", text:"Créer le compte administrateur", onclick: async () => {
+    output.innerHTML = "";
+    
+    // Validate inputs
+    if(!email.value || !email.value.includes('@')){
+      output.appendChild(el("div", {class:"alert danger", text:"Email invalide."}));
+      return;
+    }
+    if(password.value.length < 8){
+      output.appendChild(el("div", {class:"alert danger", text:"Le mot de passe doit contenir au moins 8 caractères."}));
+      return;
+    }
+    if(password.value !== confirmPassword.value){
+      output.appendChild(el("div", {class:"alert danger", text:"Les mots de passe ne correspondent pas."}));
+      return;
+    }
+    
+    try {
+      const resp = await api.postJson("/setup/admin", {
+        email: email.value,
+        password: password.value
+      });
+      
+      if(resp && resp.session_token){
+        api.setToken(resp.session_token);
+      }
+      
+      await loadMe();
+      output.appendChild(el("div", {class:"alert ok", text:"Compte administrateur créé avec succès !"}));
+      
+      // Wait a moment then redirect to admin view
+      await sleep(1000);
+      setView("admin");
+    } catch(e) {
+      output.appendChild(el("div", {class:"alert danger", text:"Erreur: " + e.message}));
+    }
+  }});
+  
+  form.appendChild(el("label", {text:"Email"})); form.appendChild(email);
+  form.appendChild(el("label", {text:"Mot de passe"})); form.appendChild(password);
+  form.appendChild(el("label", {text:"Confirmer le mot de passe"})); form.appendChild(confirmPassword);
+  form.appendChild(el("div", {class:"spacer"}));
+  form.appendChild(btn);
+  
+  card.appendChild(form);
+  card.appendChild(output);
+  
+  app.appendChild(card);
+}
+
 function newRequestId(){
   // UUID v4 via crypto.getRandomValues (no deps)
   const b = new Uint8Array(16);
