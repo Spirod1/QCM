@@ -54,6 +54,21 @@ if not defined MFA_ENC_KEY (
 
 echo.
 echo ========================================
+echo  INFORMATIONS DE CONNEXION
+echo ========================================
+echo.
+echo URL du serveur : http://127.0.0.1:8080
+echo.
+echo Comptes par defaut :
+echo   - Administrateur : admin / admin123!
+echo   - Correcteur     : grader / grader123!
+echo   - Etudiant       : student / student123!
+echo.
+echo IMPORTANT : Changez ces mots de passe en production !
+echo Pour arreter le serveur, appuyez sur Ctrl+C
+echo ========================================
+echo.
+echo ========================================
 echo  Lancement du serveur...
 echo ========================================
 echo.
@@ -67,23 +82,3 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-
-echo.
-echo ========================================
-echo  INFORMATIONS DE CONNEXION
-echo ========================================
-echo.
-echo URL du serveur : http://127.0.0.1:8080
-echo.
-echo Comptes par defaut :
-echo   - Administrateur : admin / admin123!
-echo   - Correcteur     : grader / grader123!
-echo   - Etudiant       : student / student123!
-echo.
-echo IMPORTANT : Changez ces mots de passe en production !
-echo.
-echo Pour arreter le serveur, appuyez sur Ctrl+C
-echo ou utilisez scripts\stop.bat dans une autre console.
-echo ========================================
-echo.
-pause
