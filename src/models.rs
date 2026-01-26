@@ -96,7 +96,7 @@ pub struct SetupStatus {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SetupAdminRequest {
-    pub email: String,
+    pub username: String,
     pub password: String,
 }
 

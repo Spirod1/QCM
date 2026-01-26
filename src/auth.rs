@@ -763,21 +763,31 @@ pub async fn setup_first_admin(
         ));
     }
 
-    // Validate email format (basic check)
-    if body.email.is_empty() || !body.email.contains('@') || body.email.starts_with('@') || body.email.ends_with('@') {
+    // Validate username
+    let username = body.username.trim();
+    
+    if username.len() < 3 {
         return Err(AppError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_email",
-            "Invalid email format.",
+            "invalid_username",
+            "Username must be at least 3 characters.",
         ));
     }
     
-    let email_parts: Vec<&str> = body.email.split('@').collect();
-    if email_parts.len() != 2 || email_parts[0].is_empty() || email_parts[1].is_empty() || !email_parts[1].contains('.') {
+    if username.len() > 32 {
         return Err(AppError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_email",
-            "Invalid email format.",
+            "invalid_username",
+            "Username must not exceed 32 characters.",
+        ));
+    }
+    
+    // Validate username characters (alphanumeric, underscore, hyphen)
+    if !username.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_username",
+            "Username can only contain letters, numbers, underscores, and hyphens.",
         ));
     }
 
@@ -793,21 +803,18 @@ pub async fn setup_first_admin(
     // Hash password
     let pw_hash = hash_password(&body.password).map_err(internal_err)?;
 
-    // Generate username from email (email validation above ensures this is valid)
-    let username_candidate = body.email.split('@').next().unwrap();
-    
     // Check if username already exists (defensive, should not happen on first setup)
     let existing_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM users WHERE username=?1", params![username_candidate], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM users WHERE username=?1", params![username], |r| r.get(0))
         .map_err(internal_err)?;
     
-    let username = if existing_count > 0 {
-        // Append random suffix to avoid collision
-        let suffix_token = generate_secure_token().map_err(internal_err)?;
-        format!("{}_{}", username_candidate, b64url_encode(&suffix_token[0..4]))
-    } else {
-        username_candidate.to_string()
-    };
+    if existing_count > 0 {
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "username_exists",
+            "Username already exists.",
+        ));
+    }
 
     // Generate unique user_storage_ns
     let ns_token = generate_secure_token().map_err(internal_err)?;
@@ -815,11 +822,11 @@ pub async fn setup_first_admin(
 
     let now = now_ms();
 
-    // Create admin user
+    // Create admin user (email can be NULL since SMTP is not configured yet)
     let user_id = conn
         .query_row(
-            "INSERT INTO users(username, email, role, pw_hash, user_storage_ns, created_at_ms, disabled) VALUES(?1,?2,'admin',?3,?4,?5,0) RETURNING user_id",
-            params![username, body.email, pw_hash, user_storage_ns, now],
+            "INSERT INTO users(username, email, role, pw_hash, user_storage_ns, created_at_ms, disabled) VALUES(?1,NULL,'admin',?2,?3,?4,0) RETURNING user_id",
+            params![username, pw_hash, user_storage_ns, now],
             |r| r.get::<_, i64>(0),
         )
         .map_err(internal_err)?;
