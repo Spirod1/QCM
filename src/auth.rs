@@ -983,11 +983,11 @@ pub async fn setup_first_admin(
 
     let now = now_ms();
 
-    // Create admin user (email can be NULL since SMTP is not configured yet)
+    // Create admin user (using only base schema columns)
     let user_id = conn
         .query_row(
-            "INSERT INTO users(username, email, role, pw_hash, user_storage_ns, created_at_ms, disabled) VALUES(?1,NULL,'admin',?2,?3,?4,0) RETURNING user_id",
-            params![username, pw_hash, user_storage_ns, now],
+            "INSERT INTO users(username, role, pw_hash, user_storage_ns, created_at_ms, updated_at_ms) VALUES(?1,'admin',?2,?3,?4,?5) RETURNING user_id",
+            params![username, pw_hash, user_storage_ns, now, now],
             |r| r.get::<_, i64>(0),
         )
         .map_err(internal_err)?;
