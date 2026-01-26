@@ -1,14 +1,15 @@
 #![allow(dead_code)]
 
-use qrcode::{QrCode, render::svg};
-use qrcode::types::QrError;
 use image::{ImageBuffer, Luma};
+use qrcode::types::QrError;
+use qrcode::{render::svg, QrCode};
 use std::io::Cursor;
 
 /// Generate QR code as SVG string
 pub fn generate_qr_svg(data: &str, size: u32) -> Result<String, QrError> {
     let code = QrCode::new(data.as_bytes())?;
-    let svg = code.render()
+    let svg = code
+        .render()
         .min_dimensions(size, size)
         .dark_color(svg::Color("#000000"))
         .light_color(svg::Color("#ffffff"))
@@ -18,13 +19,14 @@ pub fn generate_qr_svg(data: &str, size: u32) -> Result<String, QrError> {
 
 /// Generate QR code as SVG with custom colors
 pub fn generate_qr_svg_custom(
-    data: &str, 
+    data: &str,
     size: u32,
     dark_color: &str,
-    light_color: &str
+    light_color: &str,
 ) -> Result<String, QrError> {
     let code = QrCode::new(data.as_bytes())?;
-    let svg = code.render()
+    let svg = code
+        .render()
         .min_dimensions(size, size)
         .dark_color(svg::Color(dark_color))
         .light_color(svg::Color(light_color))
@@ -35,15 +37,15 @@ pub fn generate_qr_svg_custom(
 /// Generate QR code as PNG bytes
 pub fn generate_qr_png(data: &str, size: u32) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let code = QrCode::new(data.as_bytes())?;
-    
+
     // Calculate the module size (each QR module's pixel size)
     let qr_size = code.width();
     let module_size = (size / qr_size as u32).max(1);
     let actual_size = qr_size as u32 * module_size;
-    
+
     // Create image buffer
     let mut img = ImageBuffer::new(actual_size, actual_size);
-    
+
     // Render QR code to image
     for y in 0..qr_size {
         for x in 0..qr_size {
@@ -52,7 +54,7 @@ pub fn generate_qr_png(data: &str, size: u32) -> Result<Vec<u8>, Box<dyn std::er
             } else {
                 Luma([255u8]) // White
             };
-            
+
             // Fill the module with the appropriate color
             for dy in 0..module_size {
                 for dx in 0..module_size {
@@ -65,7 +67,7 @@ pub fn generate_qr_png(data: &str, size: u32) -> Result<Vec<u8>, Box<dyn std::er
             }
         }
     }
-    
+
     // Encode to PNG
     let mut buffer = Cursor::new(Vec::new());
     img.write_to(&mut buffer, image::ImageFormat::Png)?;
@@ -87,12 +89,7 @@ mod tests {
 
     #[test]
     fn test_generate_qr_svg_custom_colors() {
-        let result = generate_qr_svg_custom(
-            "https://example.com",
-            200,
-            "#0000FF",
-            "#FFFF00"
-        );
+        let result = generate_qr_svg_custom("https://example.com", 200, "#0000FF", "#FFFF00");
         assert!(result.is_ok());
     }
 
@@ -101,7 +98,7 @@ mod tests {
         let result = generate_qr_svg("", 200);
         assert!(result.is_ok());
     }
-    
+
     #[test]
     fn test_generate_qr_png() {
         let result = generate_qr_png("https://example.com/join/test123", 300);

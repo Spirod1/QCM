@@ -6,8 +6,8 @@
 pub mod fallback;
 pub mod simd;
 
-use thiserror::Error;
 use core::sync::atomic::{AtomicU64, Ordering};
+use thiserror::Error;
 
 static CT_EQ32_NATIVE_CALLS: AtomicU64 = AtomicU64::new(0);
 static EXPK_NATIVE_CALLS: AtomicU64 = AtomicU64::new(0);
@@ -26,7 +26,6 @@ pub fn expk_extract_calls_total() -> u64 {
 pub fn reset_ct_eq_32_calls_total_for_test() {
     CT_EQ32_NATIVE_CALLS.store(0, Ordering::Relaxed);
 }
-
 
 #[cfg(test)]
 pub fn reset_expk_extract_calls_total_for_test() {
@@ -51,7 +50,6 @@ impl B64Decode32Error {
         Self { kind }
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExpkErrorKind {
@@ -116,7 +114,9 @@ pub fn expk_extract_block(pack: &[u8], idx: u32) -> Result<ExpkBlockRef, NativeE
             0 => {
                 let ct_off_usize = ct_off as usize;
                 let ct_len_usize = ct_len as usize;
-                if ct_off_usize > pack.len() || ct_len_usize > pack.len().saturating_sub(ct_off_usize) {
+                if ct_off_usize > pack.len()
+                    || ct_len_usize > pack.len().saturating_sub(ct_off_usize)
+                {
                     return Err(NativeError::new(ExpkErrorKind::Malformed));
                 }
 
@@ -147,7 +147,6 @@ pub fn expk_extract_block(pack: &[u8], idx: u32) -> Result<ExpkBlockRef, NativeE
     }
 }
 
-
 #[derive(Debug, Clone, Copy)]
 pub struct NativeConfig {
     pub native_c: bool,
@@ -158,7 +157,9 @@ pub struct NativeConfig {
 pub fn native_config() -> NativeConfig {
     NativeConfig {
         native_c: cfg!(qcm_native_c_enabled) && cfg!(feature = "native_c"),
-        native_asm: cfg!(qcm_native_asm_enabled) && cfg!(feature = "native_asm") && cfg!(target_arch = "x86_64"),
+        native_asm: cfg!(qcm_native_asm_enabled)
+            && cfg!(feature = "native_asm")
+            && cfg!(target_arch = "x86_64"),
         arch: std::env::consts::ARCH,
     }
 }
@@ -179,9 +180,10 @@ mod ffi {
     use core::ffi::{c_char, c_int};
 
     extern "C" {
-        pub fn qcm_b64_std_decode_32(in_ptr: *const c_char, in_len: usize, out32: *mut u8) -> c_int;
+        pub fn qcm_b64_std_decode_32(in_ptr: *const c_char, in_len: usize, out32: *mut u8)
+            -> c_int;
         pub fn qcm_ct_eq_32(a: *const u8, b: *const u8) -> c_int;
-            pub fn qcm_expk_extract_block(
+        pub fn qcm_expk_extract_block(
             pack: *const u8,
             pack_len: usize,
             block_index: u32,
@@ -189,7 +191,7 @@ mod ffi {
             out_ct_off: *mut u64,
             out_ct_len: *mut u32,
         ) -> c_int;
-}
+    }
 }
 
 /// Strict standard base64 decode that must produce exactly 32 bytes.
@@ -211,7 +213,9 @@ pub fn b64_decode_32(s: &str) -> Result<[u8; 32], B64Decode32Error> {
     #[cfg(feature = "native_c")]
     {
         let mut out = [0u8; 32];
-        let rc = unsafe { ffi::qcm_b64_std_decode_32(s.as_ptr() as *const _, s.len(), out.as_mut_ptr()) };
+        let rc = unsafe {
+            ffi::qcm_b64_std_decode_32(s.as_ptr() as *const _, s.len(), out.as_mut_ptr())
+        };
         return match rc {
             0 => Ok(out),
             1 => Err(B64Decode32Error::new(B64Decode32ErrorKind::BadLen)),
@@ -330,7 +334,9 @@ mod tests {
         // Bad length.
         assert!(matches!(
             b64_decode_32(""),
-            Err(B64Decode32Error { kind: B64Decode32ErrorKind::BadLen })
+            Err(B64Decode32Error {
+                kind: B64Decode32ErrorKind::BadLen
+            })
         ));
 
         // Bad padding (missing '=').
@@ -340,7 +346,9 @@ mod tests {
         enc.push('A'); // last char not '='
         assert!(matches!(
             b64_decode_32(&enc),
-            Err(B64Decode32Error { kind: B64Decode32ErrorKind::BadPadding })
+            Err(B64Decode32Error {
+                kind: B64Decode32ErrorKind::BadPadding
+            })
         ));
 
         // Invalid char.
@@ -348,7 +356,9 @@ mod tests {
         enc2.replace_range(0..1, "!");
         assert!(matches!(
             b64_decode_32(&enc2),
-            Err(B64Decode32Error { kind: B64Decode32ErrorKind::InvalidChar | B64Decode32ErrorKind::NativeFailed })
+            Err(B64Decode32Error {
+                kind: B64Decode32ErrorKind::InvalidChar | B64Decode32ErrorKind::NativeFailed
+            })
         ));
     }
 
@@ -398,83 +408,93 @@ mod tests {
         let after = ct_eq_32_calls_total();
 
         if cfg!(feature = "native_c") {
-            assert!(after > before, "expected native ct_eq_32 counter to increase");
+            assert!(
+                after > before,
+                "expected native ct_eq_32 counter to increase"
+            );
         } else {
             assert_eq!(after, before);
         }
     }
-fn build_expk_pack(blocks: &Vec<([u8; 12], Vec<u8>)>, manifest_len: usize, good_magic: bool) -> Vec<u8> {
-    let mut v = Vec::new();
-    if good_magic {
-        v.extend_from_slice(b"EXPKv1\0\0");
-    } else {
-        v.extend_from_slice(b"BADMAGC!");
+    fn build_expk_pack(
+        blocks: &Vec<([u8; 12], Vec<u8>)>,
+        manifest_len: usize,
+        good_magic: bool,
+    ) -> Vec<u8> {
+        let mut v = Vec::new();
+        if good_magic {
+            v.extend_from_slice(b"EXPKv1\0\0");
+        } else {
+            v.extend_from_slice(b"BADMAGC!");
+        }
+        v.extend_from_slice(&1u16.to_le_bytes()); // version
+        v.extend_from_slice(&0u16.to_le_bytes()); // reserved
+        v.extend_from_slice(&(manifest_len as u32).to_le_bytes());
+        v.extend_from_slice(&(blocks.len() as u32).to_le_bytes());
+        v.extend(std::iter::repeat(0u8).take(manifest_len));
+        for (nonce, ct) in blocks.iter() {
+            v.extend_from_slice(nonce);
+            v.extend_from_slice(&(ct.len() as u32).to_le_bytes());
+            v.extend_from_slice(ct);
+        }
+        v
     }
-    v.extend_from_slice(&1u16.to_le_bytes()); // version
-    v.extend_from_slice(&0u16.to_le_bytes()); // reserved
-    v.extend_from_slice(&(manifest_len as u32).to_le_bytes());
-    v.extend_from_slice(&(blocks.len() as u32).to_le_bytes());
-    v.extend(std::iter::repeat(0u8).take(manifest_len));
-    for (nonce, ct) in blocks.iter() {
-        v.extend_from_slice(nonce);
-        v.extend_from_slice(&(ct.len() as u32).to_le_bytes());
-        v.extend_from_slice(ct);
+
+    #[test]
+    fn expk_extract_block_equivalence_rust_vs_native() {
+        let blocks = vec![
+            ([1u8; 12], vec![10u8, 11, 12]),
+            ([2u8; 12], vec![20u8; 32]),
+            ([3u8; 12], (0..64u8).collect()),
+        ];
+        let pack = build_expk_pack(&blocks, 16, true);
+
+        for (i, (_n, ct)) in blocks.iter().enumerate() {
+            let idx = i as u32;
+            let r_rust = fallback::expk_extract_block(&pack, idx).unwrap();
+            let r_native = expk_extract_block(&pack, idx).unwrap();
+
+            assert_eq!(r_native.nonce, r_rust.nonce);
+            let ct_rust = &pack[r_rust.ct_off..r_rust.ct_off + r_rust.ct_len];
+            let ct_native = &pack[r_native.ct_off..r_native.ct_off + r_native.ct_len];
+            assert_eq!(ct_native, ct_rust);
+            assert_eq!(ct_native, ct.as_slice());
+        }
     }
-    v
-}
 
-#[test]
-fn expk_extract_block_equivalence_rust_vs_native() {
-    let blocks = vec![
-        ([1u8; 12], vec![10u8, 11, 12]),
-        ([2u8; 12], vec![20u8; 32]),
-        ([3u8; 12], (0..64u8).collect()),
-    ];
-    let pack = build_expk_pack(&blocks, 16, true);
-
-    for (i, (_n, ct)) in blocks.iter().enumerate() {
-        let idx = i as u32;
-        let r_rust = fallback::expk_extract_block(&pack, idx).unwrap();
-        let r_native = expk_extract_block(&pack, idx).unwrap();
-
-        assert_eq!(r_native.nonce, r_rust.nonce);
-        let ct_rust = &pack[r_rust.ct_off..r_rust.ct_off + r_rust.ct_len];
-        let ct_native = &pack[r_native.ct_off..r_native.ct_off + r_native.ct_len];
-        assert_eq!(ct_native, ct_rust);
-        assert_eq!(ct_native, ct.as_slice());
+    #[test]
+    fn expk_extract_block_out_of_range() {
+        let blocks = vec![([9u8; 12], vec![1u8; 1])];
+        let pack = build_expk_pack(&blocks, 0, true);
+        let err = expk_extract_block(&pack, 1).unwrap_err();
+        assert_eq!(err.kind, ExpkErrorKind::OutOfRange);
     }
-}
 
-#[test]
-fn expk_extract_block_out_of_range() {
-    let blocks = vec![([9u8; 12], vec![1u8; 1])];
-    let pack = build_expk_pack(&blocks, 0, true);
-    let err = expk_extract_block(&pack, 1).unwrap_err();
-    assert_eq!(err.kind, ExpkErrorKind::OutOfRange);
-}
-
-#[test]
-fn expk_extract_block_bad_magic() {
-    let blocks = vec![([9u8; 12], vec![1u8; 1])];
-    let pack = build_expk_pack(&blocks, 0, false);
-    let err = expk_extract_block(&pack, 0).unwrap_err();
-    assert_eq!(err.kind, ExpkErrorKind::BadMagic);
-}
-
-#[test]
-fn expk_extract_block_native_counter_increases_when_enabled() {
-    let blocks = vec![([7u8; 12], vec![42u8; 8])];
-    let pack = build_expk_pack(&blocks, 4, true);
-
-    reset_expk_extract_calls_total_for_test();
-    let before = expk_extract_calls_total();
-    let _ = expk_extract_block(&pack, 0).unwrap();
-    let after = expk_extract_calls_total();
-
-    if cfg!(feature = "native_c") {
-        assert!(after > before, "expected expk native calls counter to increase");
-    } else {
-        assert_eq!(after, before);
+    #[test]
+    fn expk_extract_block_bad_magic() {
+        let blocks = vec![([9u8; 12], vec![1u8; 1])];
+        let pack = build_expk_pack(&blocks, 0, false);
+        let err = expk_extract_block(&pack, 0).unwrap_err();
+        assert_eq!(err.kind, ExpkErrorKind::BadMagic);
     }
-}
+
+    #[test]
+    fn expk_extract_block_native_counter_increases_when_enabled() {
+        let blocks = vec![([7u8; 12], vec![42u8; 8])];
+        let pack = build_expk_pack(&blocks, 4, true);
+
+        reset_expk_extract_calls_total_for_test();
+        let before = expk_extract_calls_total();
+        let _ = expk_extract_block(&pack, 0).unwrap();
+        let after = expk_extract_calls_total();
+
+        if cfg!(feature = "native_c") {
+            assert!(
+                after > before,
+                "expected expk native calls counter to increase"
+            );
+        } else {
+            assert_eq!(after, before);
+        }
+    }
 }

@@ -23,10 +23,7 @@ impl CASClient {
     }
 
     /// Validate CAS ticket
-    pub async fn validate_ticket(
-        &self,
-        ticket: &str,
-    ) -> Result<CASValidationResponse, AppError> {
+    pub async fn validate_ticket(&self, ticket: &str) -> Result<CASValidationResponse, AppError> {
         let _validate_url = match self.config.version {
             CASVersion::V1 => format!(
                 "{}/validate?ticket={}&service={}",

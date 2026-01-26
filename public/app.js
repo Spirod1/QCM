@@ -1861,7 +1861,7 @@ async function enterServerLockdown(details){
     card.appendChild(el("p", {text:"Créez votre compte administrateur pour commencer :"}));
     
     const form = el("div", {});
-    const email = el("input", {id:"setupEmail", type:"email", placeholder:"admin@example.com"});
+    const username = el("input", {id:"setupUsername", type:"text", placeholder:"Pseudo (ex: admin)"});
     const password = el("input", {id:"setupPassword", type:"password", placeholder:"Mot de passe (min. 8 caractères)"});
     const confirmPassword = el("input", {id:"setupConfirmPassword", type:"password", placeholder:"Confirmer le mot de passe"});
     
@@ -1870,10 +1870,22 @@ async function enterServerLockdown(details){
     const btn = el("button", {class:"btn", text:"Créer le compte administrateur", onclick: async () => {
       output.innerHTML = "";
       
-      if(!email.value || !email.value.includes('@')){
-        output.appendChild(el("div", {class:"alert danger", text:"Email invalide."}));
+      // Validation username
+      const usernameVal = (username.value || "").trim();
+      if(!usernameVal || usernameVal.length < 3){
+        output.appendChild(el("div", {class:"alert danger", text:"Le pseudo doit contenir au moins 3 caractères."}));
         return;
       }
+      if(usernameVal.length > 32){
+        output.appendChild(el("div", {class:"alert danger", text:"Le pseudo ne doit pas dépasser 32 caractères."}));
+        return;
+      }
+      if(!/^[a-zA-Z0-9_-]+$/.test(usernameVal)){
+        output.appendChild(el("div", {class:"alert danger", text:"Le pseudo ne peut contenir que des lettres, chiffres, tirets et underscores."}));
+        return;
+      }
+      
+      // Validation password
       if(password.value.length < 8){
         output.appendChild(el("div", {class:"alert danger", text:"Le mot de passe doit contenir au moins 8 caractères."}));
         return;
@@ -1885,7 +1897,7 @@ async function enterServerLockdown(details){
       
       try {
         const resp = await api.postJson("/setup/admin", {
-          email: email.value,
+          username: usernameVal,
           password: password.value
         });
         
@@ -1903,7 +1915,7 @@ async function enterServerLockdown(details){
       }
     }});
     
-    form.appendChild(el("label", {text:"Email"})); form.appendChild(email);
+    form.appendChild(el("label", {text:"Pseudo"})); form.appendChild(username);
     form.appendChild(el("label", {text:"Mot de passe"})); form.appendChild(password);
     form.appendChild(el("label", {text:"Confirmer le mot de passe"})); form.appendChild(confirmPassword);
     form.appendChild(el("div", {class:"spacer"}));

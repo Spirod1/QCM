@@ -1,18 +1,17 @@
 use crate::error::AppError;
 use crate::models::AuthContext;
 use crate::util::now_ms;
-use axum::extract::{Extension, Path, State, Query};
+use axum::body::{boxed, Body};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::StatusCode;
-use axum::body::{Body, boxed};
 use axum::Json;
 use rusqlite::{params, OptionalExtension};
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use zip::write::FileOptions;
-use zip::ZipWriter;
 use std::io::Write as IoWrite;
 use uuid::Uuid;
-
+use zip::write::FileOptions;
+use zip::ZipWriter;
 
 #[derive(Debug, Deserialize)]
 pub struct CohortFilterQuery {
@@ -31,18 +30,25 @@ pub struct AnonymizedResult {
     pub violations: i64,
 }
 
-
 pub fn router() -> axum::Router<crate::state::AppState> {
     use axum::routing::{get, post};
     axum::Router::new()
         .route("/grader/exam/:exam_version_id/results", get(get_results))
-        .route("/grader/exam/:exam_version_id/results/anonymized", get(get_exam_results_anonymized))
-        .route("/grader/exam/:exam_version_id/analytics", get(get_analytics))
+        .route(
+            "/grader/exam/:exam_version_id/results/anonymized",
+            get(get_exam_results_anonymized),
+        )
+        .route(
+            "/grader/exam/:exam_version_id/analytics",
+            get(get_analytics),
+        )
         .route("/grader/exam/:exam_version_id/sessions", get(get_sessions))
         .route("/grader/exam/:exam_version_id/regrade", post(post_regrade))
-        .route("/grader/attempt/:attempt_id/evidence.zip", get(get_evidence_zip))
+        .route(
+            "/grader/attempt/:attempt_id/evidence.zip",
+            get(get_evidence_zip),
+        )
 }
-
 
 #[derive(Debug, Serialize)]
 pub struct ExamRunRow {
@@ -87,7 +93,6 @@ pub async fn get_sessions(
     Ok(Json(out))
 }
 
-
 #[derive(Debug, Serialize)]
 pub struct ResultRow {
     pub attempt_id: String,
@@ -108,19 +113,27 @@ pub async fn get_results(
     Path(exam_version_id): Path<String>,
     Query(q): Query<CohortFilterQuery>,
     Extension(ctx): Extension<AuthContext>,
-) -> Result<Json<Vec<ResultRow>>, AppError> {    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+) -> Result<Json<Vec<ResultRow>>, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let cohort_id = q.cohort_id.clone();
     let run_id = q.run_id.clone();
     if let Some(ref cid) = cohort_id {
         let exists: Option<String> = conn
-            .query_row("SELECT cohort_id FROM cohorts WHERE cohort_id=?1", params![cid], |r| r.get(0))
+            .query_row(
+                "SELECT cohort_id FROM cohorts WHERE cohort_id=?1",
+                params![cid],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(internal_err)?;
         if exists.is_none() {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "cohort_not_found", "Invalid cohort_id."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "cohort_not_found",
+                "Invalid cohort_id.",
+            ));
         }
     }
-
 
     if let Some(ref rid) = run_id {
         let exists: Option<String> = conn
@@ -132,11 +145,22 @@ pub async fn get_results(
             .optional()
             .map_err(internal_err)?;
         if exists.is_none() {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "run_not_found", "Invalid run_id."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "run_not_found",
+                "Invalid run_id.",
+            ));
         }
     }
 
-    if let Some(link_id) = crate::access_links::consume_if_present(&state, &mut conn, &headers, &exam_version_id, crate::access_links::Audience::Grader, ctx.user_id)? {
+    if let Some(link_id) = crate::access_links::consume_if_present(
+        &state,
+        &mut conn,
+        &headers,
+        &exam_version_id,
+        crate::access_links::Audience::Grader,
+        ctx.user_id,
+    )? {
         tracing::info!(%link_id, exam_version_id = %exam_version_id, "exam access link consumed (grader)");
     }
 
@@ -155,20 +179,23 @@ pub async fn get_results(
         .map_err(internal_err)?;
 
     let rows = stmt
-        .query_map(params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()], |r| {
-            Ok(ResultRow {
-                attempt_id: r.get(0)?,
-                username: r.get(1)?,
-                state: r.get(2)?,
-                started_at_ms: r.get(3)?,
-                sealed_at_ms: r.get(4)?,
-                sealed_reason: r.get(5)?,
-                grade_revision: r.get::<_, i64>(6)?,
-                score_total_milli: r.get(7)?,
-                score_max_milli: r.get(8)?,
-                percent_x10: r.get(9)?,
-            })
-        })
+        .query_map(
+            params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()],
+            |r| {
+                Ok(ResultRow {
+                    attempt_id: r.get(0)?,
+                    username: r.get(1)?,
+                    state: r.get(2)?,
+                    started_at_ms: r.get(3)?,
+                    sealed_at_ms: r.get(4)?,
+                    sealed_reason: r.get(5)?,
+                    grade_revision: r.get::<_, i64>(6)?,
+                    score_total_milli: r.get(7)?,
+                    score_max_milli: r.get(8)?,
+                    percent_x10: r.get(9)?,
+                })
+            },
+        )
         .map_err(internal_err)?;
 
     let mut out = Vec::new();
@@ -184,34 +211,47 @@ pub async fn get_exam_results_anonymized(
     Extension(ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<AnonymizedResult>>, AppError> {
     use crate::models::Role;
-    
+
     if ctx.role != Role::Grader && ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Grader or Admin role required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Grader or Admin role required",
+        ));
     }
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    let mut stmt = conn.prepare(
-        "SELECT attempt_id, score_total_milli, score_max_milli, sealed_at_ms, violations
+    let mut stmt = conn
+        .prepare(
+            "SELECT attempt_id, score_total_milli, score_max_milli, sealed_at_ms, violations
          FROM attempts 
          WHERE exam_version_id = ? AND state IN ('SEALED', 'AUTO_SEALED')
-         ORDER BY sealed_at_ms ASC"
-    ).map_err(internal_err)?;
-    
+         ORDER BY sealed_at_ms ASC",
+        )
+        .map_err(internal_err)?;
+
     let mut results = Vec::new();
     let mut candidate_num = 1;
-    
-    for row in stmt.query_map([&exam_version_id], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, i64>(2)?,
-            r.get::<_, i64>(3)?,
-            r.get::<_, i64>(4)?
-        ))
-    }).map_err(internal_err)? {
+
+    for row in stmt
+        .query_map([&exam_version_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })
+        .map_err(internal_err)?
+    {
         let (attempt_id, score, max_score, sealed_at, violations) = row.map_err(internal_err)?;
-        let percent = if max_score > 0 { (score as f64 / max_score as f64) * 100.0 } else { 0.0 };
-        
+        let percent = if max_score > 0 {
+            (score as f64 / max_score as f64) * 100.0
+        } else {
+            0.0
+        };
+
         results.push(AnonymizedResult {
             candidate_number: candidate_num,
             attempt_id,
@@ -223,7 +263,7 @@ pub async fn get_exam_results_anonymized(
         });
         candidate_num += 1;
     }
-    
+
     Ok(Json(results))
 }
 
@@ -261,7 +301,6 @@ pub struct QuestionAnalytics {
     pub timing: TimingStats,
 }
 
-
 #[derive(Debug, Serialize)]
 pub struct AnalyticsResponse {
     pub exam_version_id: String,
@@ -275,7 +314,6 @@ pub struct AnalyticsResponse {
     pub questions: Vec<QuestionAnalytics>,
 }
 
-
 pub async fn get_analytics(
     State(state): State<crate::state::AppState>,
     headers: axum::http::HeaderMap,
@@ -285,16 +323,32 @@ pub async fn get_analytics(
 ) -> Result<Json<AnalyticsResponse>, AppError> {
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
-    let cohort_id = q.cohort_id.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let run_id = q.run_id.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let cohort_id = q
+        .cohort_id
+        .clone()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let run_id = q
+        .run_id
+        .clone()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
     if let Some(ref cid) = cohort_id {
         let exists: Option<String> = conn
-            .query_row("SELECT cohort_id FROM cohorts WHERE cohort_id=?1", params![cid], |r| r.get(0))
+            .query_row(
+                "SELECT cohort_id FROM cohorts WHERE cohort_id=?1",
+                params![cid],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(internal_err)?;
         if exists.is_none() {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "cohort_not_found", "Invalid cohort_id."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "cohort_not_found",
+                "Invalid cohort_id.",
+            ));
         }
     }
     if let Some(ref rid) = run_id {
@@ -307,7 +361,11 @@ pub async fn get_analytics(
             .optional()
             .map_err(internal_err)?;
         if exists.is_none() {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "run_not_found", "Invalid run_id."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "run_not_found",
+                "Invalid run_id.",
+            ));
         }
     }
 
@@ -346,7 +404,8 @@ pub async fn get_analytics(
 
     let mut qmeta: Vec<(String, String, String, String, String, i64)> = Vec::new(); // (qid,qtype,stem,choices_json,answer_json,weight)
     for row in qrows {
-        let (qid, qtype, stem, choices_json, answer_json, weight, _pos) = row.map_err(internal_err)?;
+        let (qid, qtype, stem, choices_json, answer_json, weight, _pos) =
+            row.map_err(internal_err)?;
         qmeta.push((qid, qtype, stem, choices_json, answer_json, weight));
     }
     let qcount = qmeta.len() as i64;
@@ -367,13 +426,16 @@ pub async fn get_analytics(
             )
             .map_err(internal_err)?;
         let rows = stmt
-            .query_map(params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, i64>(2)?,
-                ))
-            })
+            .query_map(
+                params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                },
+            )
             .map_err(internal_err)?;
         for row in rows {
             let (aid, s, e) = row.map_err(internal_err)?;
@@ -395,9 +457,12 @@ pub async fn get_analytics(
     };
 
     // Preload answers (for heatmaps + wrong stats).
-    let mut answer_counts: std::collections::HashMap<(i64, String), i64> = std::collections::HashMap::new();
-    let mut answers_by_attempt: std::collections::HashMap<String, std::collections::HashMap<i64, Value>> =
+    let mut answer_counts: std::collections::HashMap<(i64, String), i64> =
         std::collections::HashMap::new();
+    let mut answers_by_attempt: std::collections::HashMap<
+        String,
+        std::collections::HashMap<i64, Value>,
+    > = std::collections::HashMap::new();
     {
         let mut stmt = conn
             .prepare(
@@ -412,14 +477,24 @@ pub async fn get_analytics(
             )
             .map_err(internal_err)?;
         let rows = stmt
-            .query_map(params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
-            })
+            .query_map(
+                params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
             .map_err(internal_err)?;
         for row in rows {
             let (aid, qidx, aj) = row.map_err(internal_err)?;
             let v: Value = serde_json::from_str(&aj).unwrap_or(json!({}));
-            answers_by_attempt.entry(aid.clone()).or_default().insert(qidx, v.clone());
+            answers_by_attempt
+                .entry(aid.clone())
+                .or_default()
+                .insert(qidx, v.clone());
 
             if let Some(cid) = v.get("choice_id").and_then(|x| x.as_str()) {
                 *answer_counts.entry((qidx, cid.to_string())).or_insert(0) += 1;
@@ -435,7 +510,8 @@ pub async fn get_analytics(
     // Per-question timing reconstruction using attempt_qnav.
     let mut per_q_durations: Vec<Vec<i64>> = vec![Vec::with_capacity(attempts.len()); qmeta.len()];
     if !attempts.is_empty() && !qmeta.is_empty() {
-        let mut attempt_times: std::collections::HashMap<String, (i64, i64)> = std::collections::HashMap::new();
+        let mut attempt_times: std::collections::HashMap<String, (i64, i64)> =
+            std::collections::HashMap::new();
         for (aid, s, e) in attempts.iter() {
             attempt_times.insert(aid.clone(), (*s, *e));
         }
@@ -475,9 +551,16 @@ pub async fn get_analytics(
             )
             .map_err(internal_err)?;
         let rows = qstmt
-            .query_map(params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
-            })
+            .query_map(
+                params![&exam_version_id, cohort_id.as_deref(), run_id.as_deref()],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                },
+            )
             .map_err(internal_err)?;
 
         let mut finalize = |aid: &str,
@@ -565,150 +648,233 @@ pub async fn get_analytics(
             "MCQ" => correct
                 .get("mcq_choice_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_else(Vec::new),
             "ORD" => correct
                 .get("ord_ordered_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_else(Vec::new),
             _ => Vec::new(),
         }
     };
 
-    let is_correct = |qtype: &str, correct_ids: &[String], student_ans: &Value, answer_key_json: &str| -> bool {
-        match qtype {
-            "SCQ" | "TF" => {
-                if correct_ids.len() != 1 {
-                    return false;
-                }
-                let chosen = student_ans.get("choice_id").and_then(|v| v.as_str()).unwrap_or("");
-                !chosen.is_empty() && chosen == correct_ids[0]
-            }
-            "MCQ" => {
-                if correct_ids.is_empty() {
-                    return false;
-                }
-                let chosen_ids: Vec<String> = student_ans
-                    .get("choice_ids")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-                    .unwrap_or_else(Vec::new);
-                let correct_set: std::collections::HashSet<String> = correct_ids.iter().cloned().collect();
-                let chosen_set: std::collections::HashSet<String> = chosen_ids.into_iter().collect();
-                !chosen_set.is_empty() && chosen_set == correct_set
-            }
-            "ORD" => {
-                if correct_ids.is_empty() {
-                    return false;
-                }
-                let student_ids: Vec<String> = student_ans
-                    .get("ordered_ids")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-                    .unwrap_or_else(Vec::new);
-                correct_ids == student_ids
-            }
-            "SHORT" => {
-                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-                let accepted_answers: Vec<String> = correct_obj
-                    .get("short_accepted_answers")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-                    .unwrap_or_else(Vec::new);
-                let case_sensitive = correct_obj.get("short_case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
-                let trim_whitespace = correct_obj.get("short_trim_whitespace").and_then(|v| v.as_bool()).unwrap_or(true);
-                
-                let student_text = student_ans.get("text").and_then(|v| v.as_str()).unwrap_or("");
-                let normalized = if trim_whitespace { student_text.trim() } else { student_text };
-                
-                accepted_answers.iter().any(|accepted| {
-                    if case_sensitive {
-                        accepted == normalized
-                    } else {
-                        accepted.to_lowercase() == normalized.to_lowercase()
+    let is_correct =
+        |qtype: &str, correct_ids: &[String], student_ans: &Value, answer_key_json: &str| -> bool {
+            match qtype {
+                "SCQ" | "TF" => {
+                    if correct_ids.len() != 1 {
+                        return false;
                     }
-                })
-            }
-            "MATCH" => {
-                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-                let empty_correct_pairs = vec![];
-                let correct_pairs = correct_obj.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&empty_correct_pairs);
-                let empty_student_pairs = vec![];
-                let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&empty_student_pairs);
-                
-                if correct_pairs.is_empty() || correct_pairs.len() != student_pairs.len() {
-                    return false;
+                    let chosen = student_ans
+                        .get("choice_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    !chosen.is_empty() && chosen == correct_ids[0]
                 }
-                
-                correct_pairs.iter().all(|cp| {
-                    let left_id = cp.get("left_id").and_then(|v| v.as_str()).unwrap_or("");
-                    let right_id = cp.get("right_id").and_then(|v| v.as_str()).unwrap_or("");
-                    student_pairs.iter().any(|sp| {
-                        sp.get("left_id").and_then(|v| v.as_str()).unwrap_or("") == left_id &&
-                        sp.get("right_id").and_then(|v| v.as_str()).unwrap_or("") == right_id
-                    })
-                })
-            }
-            "FILL" => {
-                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-                let empty_correct_blanks = vec![];
-                let correct_blanks = correct_obj.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&empty_correct_blanks);
-                let empty_student_blanks = vec![];
-                let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&empty_student_blanks);
-                
-                if correct_blanks.is_empty() || correct_blanks.len() != student_blanks.len() {
-                    return false;
-                }
-                
-                correct_blanks.iter().enumerate().all(|(idx, correct_blank)| {
-                    let accepted_answers: Vec<String> = correct_blank
-                        .get("accepted_answers")
+                "MCQ" => {
+                    if correct_ids.is_empty() {
+                        return false;
+                    }
+                    let chosen_ids: Vec<String> = student_ans
+                        .get("choice_ids")
                         .and_then(|v| v.as_array())
-                        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
                         .unwrap_or_else(Vec::new);
-                    let case_sensitive = correct_blank.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
-                    
-                    if let Some(student_blank) = student_blanks.get(idx) {
-                        let student_text = student_blank.get("value").and_then(|v| v.as_str()).unwrap_or("").trim();
-                        accepted_answers.iter().any(|accepted| {
-                            if case_sensitive {
-                                accepted == student_text
+                    let correct_set: std::collections::HashSet<String> =
+                        correct_ids.iter().cloned().collect();
+                    let chosen_set: std::collections::HashSet<String> =
+                        chosen_ids.into_iter().collect();
+                    !chosen_set.is_empty() && chosen_set == correct_set
+                }
+                "ORD" => {
+                    if correct_ids.is_empty() {
+                        return false;
+                    }
+                    let student_ids: Vec<String> = student_ans
+                        .get("ordered_ids")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
+                        .unwrap_or_else(Vec::new);
+                    correct_ids == student_ids
+                }
+                "SHORT" => {
+                    let correct_obj =
+                        serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                    let accepted_answers: Vec<String> = correct_obj
+                        .get("short_accepted_answers")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
+                        .unwrap_or_else(Vec::new);
+                    let case_sensitive = correct_obj
+                        .get("short_case_sensitive")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let trim_whitespace = correct_obj
+                        .get("short_trim_whitespace")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+
+                    let student_text = student_ans
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let normalized = if trim_whitespace {
+                        student_text.trim()
+                    } else {
+                        student_text
+                    };
+
+                    accepted_answers.iter().any(|accepted| {
+                        if case_sensitive {
+                            accepted == normalized
+                        } else {
+                            accepted.to_lowercase() == normalized.to_lowercase()
+                        }
+                    })
+                }
+                "MATCH" => {
+                    let correct_obj =
+                        serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                    let empty_correct_pairs = vec![];
+                    let correct_pairs = correct_obj
+                        .get("match_pairs")
+                        .and_then(|v| v.as_array())
+                        .unwrap_or(&empty_correct_pairs);
+                    let empty_student_pairs = vec![];
+                    let student_pairs = student_ans
+                        .get("pairs")
+                        .and_then(|v| v.as_array())
+                        .unwrap_or(&empty_student_pairs);
+
+                    if correct_pairs.is_empty() || correct_pairs.len() != student_pairs.len() {
+                        return false;
+                    }
+
+                    correct_pairs.iter().all(|cp| {
+                        let left_id = cp.get("left_id").and_then(|v| v.as_str()).unwrap_or("");
+                        let right_id = cp.get("right_id").and_then(|v| v.as_str()).unwrap_or("");
+                        student_pairs.iter().any(|sp| {
+                            sp.get("left_id").and_then(|v| v.as_str()).unwrap_or("") == left_id
+                                && sp.get("right_id").and_then(|v| v.as_str()).unwrap_or("")
+                                    == right_id
+                        })
+                    })
+                }
+                "FILL" => {
+                    let correct_obj =
+                        serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                    let empty_correct_blanks = vec![];
+                    let correct_blanks = correct_obj
+                        .get("fill_blanks")
+                        .and_then(|v| v.as_array())
+                        .unwrap_or(&empty_correct_blanks);
+                    let empty_student_blanks = vec![];
+                    let student_blanks = student_ans
+                        .get("blanks")
+                        .and_then(|v| v.as_array())
+                        .unwrap_or(&empty_student_blanks);
+
+                    if correct_blanks.is_empty() || correct_blanks.len() != student_blanks.len() {
+                        return false;
+                    }
+
+                    correct_blanks
+                        .iter()
+                        .enumerate()
+                        .all(|(idx, correct_blank)| {
+                            let accepted_answers: Vec<String> = correct_blank
+                                .get("accepted_answers")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                        .collect()
+                                })
+                                .unwrap_or_else(Vec::new);
+                            let case_sensitive = correct_blank
+                                .get("case_sensitive")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+
+                            if let Some(student_blank) = student_blanks.get(idx) {
+                                let student_text = student_blank
+                                    .get("value")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .trim();
+                                accepted_answers.iter().any(|accepted| {
+                                    if case_sensitive {
+                                        accepted == student_text
+                                    } else {
+                                        accepted.to_lowercase() == student_text.to_lowercase()
+                                    }
+                                })
                             } else {
-                                accepted.to_lowercase() == student_text.to_lowercase()
+                                false
                             }
                         })
-                    } else {
-                        false
+                }
+                "NUMERIC" => {
+                    let correct_obj =
+                        serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
+                    let correct_value = correct_obj
+                        .get("numeric_value")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0);
+                    let tolerance = correct_obj
+                        .get("numeric_tolerance")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0);
+                    let tolerance_type = correct_obj
+                        .get("numeric_tolerance_type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Absolute");
+
+                    let student_value = student_ans
+                        .get("value")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(f64::NAN);
+                    if student_value.is_nan() {
+                        return false;
                     }
-                })
-            }
-            "NUMERIC" => {
-                let correct_obj = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-                let correct_value = correct_obj.get("numeric_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let tolerance = correct_obj.get("numeric_tolerance").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let tolerance_type = correct_obj.get("numeric_tolerance_type").and_then(|v| v.as_str()).unwrap_or("Absolute");
-                
-                let student_value = student_ans.get("value").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
-                if student_value.is_nan() {
-                    return false;
-                }
-                
-                match tolerance_type {
-                    "Percentage" => {
-                        // Avoid division by zero: if correct_value is near 0, convert percentage to absolute
-                        if correct_value.abs() < 1e-10 {
-                            (student_value - correct_value).abs() <= (tolerance / 100.0)
-                        } else {
-                            (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0)
+
+                    match tolerance_type {
+                        "Percentage" => {
+                            // Avoid division by zero: if correct_value is near 0, convert percentage to absolute
+                            if correct_value.abs() < 1e-10 {
+                                (student_value - correct_value).abs() <= (tolerance / 100.0)
+                            } else {
+                                (student_value - correct_value).abs()
+                                    <= (correct_value.abs() * tolerance / 100.0)
+                            }
                         }
-                    },
-                    _ => (student_value - correct_value).abs() <= tolerance,
+                        _ => (student_value - correct_value).abs() <= tolerance,
+                    }
                 }
+                _ => false,
             }
-            _ => false,
-        }
-    };
+        };
 
     // Build per-question analytics
     let mut questions: Vec<QuestionAnalytics> = Vec::new();
@@ -717,10 +883,22 @@ pub async fn get_analytics(
         let choices_v: Vec<Value> = serde_json::from_str(choices_json).unwrap_or_default();
         let mut choices: Vec<ChoiceStat> = Vec::new();
         for ch in choices_v.iter() {
-            let id = ch.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let label = ch.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let id = ch
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let label = ch
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let selected = *answer_counts.get(&(qidx, id.clone())).unwrap_or(&0);
-            choices.push(ChoiceStat { id, label, selected });
+            choices.push(ChoiceStat {
+                id,
+                label,
+                selected,
+            });
         }
 
         let correct_v: Value = serde_json::from_str(answer_json).unwrap_or(json!({}));
@@ -745,22 +923,23 @@ pub async fn get_analytics(
         };
 
         // Most common wrong choice (only meaningful for single-choice types)
-        let most_common_wrong_choice_id: Option<String> = if (qtype == "SCQ" || qtype == "TF") && correct_ids.len() == 1 {
-            let correct_id = &correct_ids[0];
-            let mut best: Option<(String, i64)> = None;
-            for ch in choices.iter() {
-                if ch.id == *correct_id {
-                    continue;
+        let most_common_wrong_choice_id: Option<String> =
+            if (qtype == "SCQ" || qtype == "TF") && correct_ids.len() == 1 {
+                let correct_id = &correct_ids[0];
+                let mut best: Option<(String, i64)> = None;
+                for ch in choices.iter() {
+                    if ch.id == *correct_id {
+                        continue;
+                    }
+                    let c = ch.selected;
+                    if c > 0 && best.as_ref().map(|(_id, bc)| c > *bc).unwrap_or(true) {
+                        best = Some((ch.id.clone(), c));
+                    }
                 }
-                let c = ch.selected;
-                if c > 0 && best.as_ref().map(|(_id, bc)| c > *bc).unwrap_or(true) {
-                    best = Some((ch.id.clone(), c));
-                }
-            }
-            best.map(|(id, _c)| id)
-        } else {
-            None
-        };
+                best.map(|(id, _c)| id)
+            } else {
+                None
+            };
 
         let mut qdurs: Vec<i64> = if idx < per_q_durations.len() {
             per_q_durations[idx].clone()
@@ -801,7 +980,6 @@ pub async fn get_analytics(
     }))
 }
 
-
 #[derive(Debug, Serialize)]
 pub struct RegradeResponse {
     pub run_id: String,
@@ -816,7 +994,8 @@ pub async fn post_regrade(
     headers: axum::http::HeaderMap,
     Path(exam_version_id): Path<String>,
     Extension(ctx): Extension<AuthContext>,
-) -> Result<Json<RegradeResponse>, AppError> {    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
+) -> Result<Json<RegradeResponse>, AppError> {
+    let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     if let Some(link_id) = crate::access_links::consume_if_present(
         &state,
@@ -828,7 +1007,6 @@ pub async fn post_regrade(
     )? {
         tracing::info!(%link_id, exam_version_id = %exam_version_id, "exam access link consumed (grader)");
     }
-
 
     // next revision id for this exam_version (global)
     let next_rev: i64 = conn
@@ -858,7 +1036,13 @@ pub async fn post_regrade(
     let mut count: i64 = 0;
     for row in rows {
         let attempt_id = row.map_err(internal_err)?;
-        let _ = crate::exam::compute_and_store_grade(&tx, &exam_version_id, &attempt_id, next_rev, "grade_algo_v1");
+        let _ = crate::exam::compute_and_store_grade(
+            &tx,
+            &exam_version_id,
+            &attempt_id,
+            next_rev,
+            "grade_algo_v1",
+        );
         let _ = tx.execute(
             "UPDATE attempts SET current_grade_revision=?1 WHERE attempt_id=?2",
             params![next_rev, attempt_id],
@@ -911,11 +1095,13 @@ fn quantile_ms(sorted: &[i64], q: f64) -> Option<i64> {
     Some(sorted[idx.min(sorted.len() - 1)])
 }
 
-
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
 }
-
 
 #[derive(Serialize)]
 struct EvidenceAttemptJson {
@@ -961,7 +1147,8 @@ async fn get_evidence_zip(
     use axum::http::{header, HeaderValue, StatusCode};
     use rusqlite::{params, OptionalExtension};
 
-    let ctx = ctx_opt.ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "unauthorized", "Unauthorized."))?;
+    let ctx = ctx_opt
+        .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "unauthorized", "Unauthorized."))?;
 
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let now = now_ms();
@@ -988,8 +1175,15 @@ async fn get_evidence_zip(
         .map_err(internal_err)?
         .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
 
-    let (attempt_id_db, exam_version_id, user_id, state_str, started_at_ms, sealed_at_ms, sealed_reason) =
-        attempt_row;
+    let (
+        attempt_id_db,
+        exam_version_id,
+        user_id,
+        state_str,
+        started_at_ms,
+        sealed_at_ms,
+        sealed_reason,
+    ) = attempt_row;
 
     if let Some(link_id) = crate::access_links::consume_if_present(
         &state,
@@ -1002,7 +1196,6 @@ async fn get_evidence_zip(
         tracing::info!(%link_id, exam_version_id = %exam_version_id, attempt_id = %attempt_id_db, "exam access link consumed (grader evidence.zip)");
     }
 
-
     // latest grade if exists
     let grade_opt = conn
         .query_row(
@@ -1010,7 +1203,13 @@ async fn get_evidence_zip(
                FROM attempt_grades WHERE attempt_id=?1
                ORDER BY revision_id DESC LIMIT 1"#,
             params![&attempt_id_db],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
         )
         .optional()
         .map_err(internal_err)?;
@@ -1026,29 +1225,47 @@ async fn get_evidence_zip(
             r#"SELECT kid, payload_b64, sig_b64, created_at_ms
                FROM attempt_seal_receipts WHERE attempt_id=?1"#,
             params![&attempt_id_db],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            },
         )
         .optional()
         .map_err(internal_err)?;
 
-    let (receipt_json, receipt_sig_b64, receipt_kid) = if let Some((_kid, payload_b64, sig_b64, _created)) = receipt_opt {
-        let bytes = crate::util::b64_std_decode(&payload_b64).map_err(|_| {
-            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_receipt_payload", "Invalid stored receipt payload.")
-        })?;
-        let s = String::from_utf8(bytes).map_err(|_| {
-            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_receipt_payload", "Invalid stored receipt payload.")
-        })?;
-        (Some(s), Some(sig_b64), Some(_kid))
-    } else {
-        (None, None, None)
-    };
+    let (receipt_json, receipt_sig_b64, receipt_kid) =
+        if let Some((_kid, payload_b64, sig_b64, _created)) = receipt_opt {
+            let bytes = crate::util::b64_std_decode(&payload_b64).map_err(|_| {
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "bad_receipt_payload",
+                    "Invalid stored receipt payload.",
+                )
+            })?;
+            let s = String::from_utf8(bytes).map_err(|_| {
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "bad_receipt_payload",
+                    "Invalid stored receipt payload.",
+                )
+            })?;
+            (Some(s), Some(sig_b64), Some(_kid))
+        } else {
+            (None, None, None)
+        };
 
     // receipt verify
     let mut receipt_verify = json!({
         "ok": false,
         "reason": "missing_receipt"
     });
-    if let (Some(ref rj), Some(ref sig), Some(ref kid)) = (&receipt_json, &receipt_sig_b64, &receipt_kid) {
+    if let (Some(ref rj), Some(ref sig), Some(ref kid)) =
+        (&receipt_json, &receipt_sig_b64, &receipt_kid)
+    {
         if let Some(vk) = state.verifying_key_for_kid(kid.as_str()) {
             match crate::crypto::verify_ed25519_b64(vk, rj.as_bytes(), sig) {
                 Ok(()) => {
@@ -1079,7 +1296,8 @@ async fn get_evidence_zip(
     let mut rows = stmt.query(params![&attempt_id_db]).map_err(internal_err)?;
     while let Some(r) = rows.next().map_err(internal_err)? {
         let data_json: String = r.get(9)?;
-        let mut data_val: Value = serde_json::from_str(&data_json).unwrap_or(Value::String(data_json));
+        let mut data_val: Value =
+            serde_json::from_str(&data_json).unwrap_or(Value::String(data_json));
         scrub_value(&mut data_val);
 
         let prev_hash: Option<Vec<u8>> = r.get(10)?;
@@ -1145,32 +1363,50 @@ async fn get_evidence_zip(
     let opts = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     let mut add = |name: &str, content: &str| -> Result<(), AppError> {
-        zip.start_file(name, opts)
-            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "zip_error", "ZIP error."))?;
-        zip.write_all(content.as_bytes())
-            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "zip_error", "ZIP error."))?;
+        zip.start_file(name, opts).map_err(|_| {
+            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "zip_error", "ZIP error.")
+        })?;
+        zip.write_all(content.as_bytes()).map_err(|_| {
+            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "zip_error", "ZIP error.")
+        })?;
         Ok(())
     };
 
-    add("attempt.json", &serde_json::to_string_pretty(&attempt_json).unwrap_or_else(|_| "{}".to_string()))?;
+    add(
+        "attempt.json",
+        &serde_json::to_string_pretty(&attempt_json).unwrap_or_else(|_| "{}".to_string()),
+    )?;
     if let Some(rj) = receipt_json {
         add("receipt.json", &rj)?;
     } else {
         add("receipt.json", "{}")?;
     }
-    add("receipt_verify.json", &serde_json::to_string_pretty(&receipt_verify).unwrap_or_else(|_| "{}".to_string()))?;
+    add(
+        "receipt_verify.json",
+        &serde_json::to_string_pretty(&receipt_verify).unwrap_or_else(|_| "{}".to_string()),
+    )?;
     add("audit_events.jsonl", &events_jsonl)?;
-    add("audit_chain_head.json", &serde_json::to_string_pretty(&audit_chain_head).unwrap_or_else(|_| "{}".to_string()))?;
-    add("server_info.json", &serde_json::to_string_pretty(&server_info).unwrap_or_else(|_| "{}".to_string()))?;
+    add(
+        "audit_chain_head.json",
+        &serde_json::to_string_pretty(&audit_chain_head).unwrap_or_else(|_| "{}".to_string()),
+    )?;
+    add(
+        "server_info.json",
+        &serde_json::to_string_pretty(&server_info).unwrap_or_else(|_| "{}".to_string()),
+    )?;
 
-    let buf = zip.finish()
+    let buf = zip
+        .finish()
         .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "zip_error", "ZIP error."))?;
     let bytes = buf.into_inner();
 
     let mut resp = axum::response::Response::new(boxed(Body::from(bytes)));
     *resp.status_mut() = StatusCode::OK;
     let h = resp.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(resp)
 }

@@ -1,17 +1,17 @@
 use crate::error::AppError;
 use crate::models::Role;
 use crate::state::AppState;
+use axum::http::StatusCode;
 use axum::{extract::State, response::Json, routing::get, Router};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use axum::http::StatusCode;
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
 /// SSO Provider information
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SsoProvider {
     pub provider_id: String,
-    pub protocol: String,      // "saml", "oidc", "ldap"
+    pub protocol: String, // "saml", "oidc", "ldap"
     pub display_name: String,
     pub enabled: bool,
 }
@@ -26,34 +26,46 @@ pub struct SsoUserData {
 }
 
 /// Get list of enabled SSO providers
-async fn get_providers(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<SsoProvider>>, AppError> {
+async fn get_providers(State(state): State<AppState>) -> Result<Json<Vec<SsoProvider>>, AppError> {
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database connection failed",
+        )
     })?;
-    
+
     let mut stmt = conn.prepare(
         "SELECT provider_id, protocol, display_name, enabled FROM sso_providers WHERE enabled = 1"
     ).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database query failed")
     })?;
-    
-    let providers = stmt.query_map([], |row| {
-        Ok(SsoProvider {
-            provider_id: row.get(0)?,
-            protocol: row.get(1)?,
-            display_name: row.get(2)?,
-            enabled: row.get::<_, i64>(3)? == 1,
+
+    let providers = stmt
+        .query_map([], |row| {
+            Ok(SsoProvider {
+                provider_id: row.get(0)?,
+                protocol: row.get(1)?,
+                display_name: row.get(2)?,
+                enabled: row.get::<_, i64>(3)? == 1,
+            })
         })
-    }).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database query failed")
-    })?
-    .collect::<Result<Vec<_>, _>>()
-    .map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database query failed")
-    })?;
-    
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "Database query failed",
+            )
+        })?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "Database query failed",
+            )
+        })?;
+
     Ok(Json(providers))
 }
 
@@ -64,9 +76,13 @@ pub async fn provision_sso_user(
     sso_data: &SsoUserData,
 ) -> Result<(i64, String), AppError> {
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database connection failed",
+        )
     })?;
-    
+
     // Check if user exists with this SSO identity
     let existing = conn.query_row(
         "SELECT user_id, username FROM users WHERE sso_provider_id = ?1 AND sso_external_id = ?2",
@@ -75,34 +91,53 @@ pub async fn provision_sso_user(
     ).optional().map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database query failed")
     })?;
-    
+
     if let Some((user_id, username)) = existing {
         // Update existing user
         conn.execute(
             "UPDATE users SET role = ?1, updated_at_ms = ?2 WHERE user_id = ?3",
-            params![sso_data.role.as_str(), crate::util::now_ms(), user_id]
-        ).map_err(|_| {
-            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Failed to update user")
+            params![sso_data.role.as_str(), crate::util::now_ms(), user_id],
+        )
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "Failed to update user",
+            )
         })?;
         Ok((user_id, username))
     } else {
         // Create new user
-        let username = sso_data.email.clone()
+        let username = sso_data
+            .email
+            .clone()
             .or_else(|| sso_data.display_name.clone())
             .unwrap_or_else(|| format!("sso_{}", &sso_data.external_id));
-        
+
         let now = crate::util::now_ms();
         let user_storage_ns = uuid::Uuid::new_v4().to_string();
-        
+
         conn.execute(
             "INSERT INTO users (username, password_hash, role, sso_provider_id, sso_external_id, \
              mfa_enabled, user_storage_ns, created_at_ms, updated_at_ms) \
              VALUES (?1, '', ?2, ?3, ?4, 0, ?5, ?6, ?6)",
-            params![&username, sso_data.role.as_str(), provider_id, &sso_data.external_id, &user_storage_ns, now]
-        ).map_err(|_| {
-            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Failed to create user")
+            params![
+                &username,
+                sso_data.role.as_str(),
+                provider_id,
+                &sso_data.external_id,
+                &user_storage_ns,
+                now
+            ],
+        )
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                "Failed to create user",
+            )
         })?;
-        
+
         let user_id = conn.last_insert_rowid();
         Ok((user_id, username))
     }
@@ -116,14 +151,18 @@ pub async fn create_sso_session(
     _role: Role,
 ) -> Result<String, AppError> {
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database connection failed",
+        )
     })?;
-    
+
     let session_id = uuid::Uuid::new_v4().to_string();
     let csrf_token = uuid::Uuid::new_v4().to_string();
     let now = crate::util::now_ms();
     let expires_at_ms = now + (state.cfg.security.session_ttl_minutes as i64 * 60 * 1000);
-    
+
     conn.execute(
         "INSERT INTO sessions (session_id, user_id, csrf_token, created_at_ms, last_seen_ms, expires_at_ms) \
          VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
@@ -131,7 +170,7 @@ pub async fn create_sso_session(
     ).map_err(|_| {
         AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Failed to create session")
     })?;
-    
+
     Ok(session_id)
 }
 
@@ -145,17 +184,26 @@ pub async fn log_sso_event(
     username: Option<&str>,
 ) -> Result<(), AppError> {
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database connection failed",
+        )
     })?;
-    
-    let event_type = if success { "sso_login_success" } else { "sso_login_failure" };
+
+    let event_type = if success {
+        "sso_login_success"
+    } else {
+        "sso_login_failure"
+    };
     let data = serde_json::json!({
         "provider_id": provider_id,
         "protocol": protocol,
         "external_id": external_id,
         "username": username,
-    }).to_string();
-    
+    })
+    .to_string();
+
     crate::audit::append_event(
         &conn,
         None,
@@ -164,16 +212,20 @@ pub async fn log_sso_event(
         Some("sso"),
         Some(provider_id),
         &data,
-    ).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "audit_error", "Failed to log event")
+    )
+    .map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "audit_error",
+            "Failed to log event",
+        )
     })?;
-    
+
     Ok(())
 }
 
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/sso/providers", get(get_providers))
+    Router::new().route("/sso/providers", get(get_providers))
 }
 
 use crate::util::now_ms;
@@ -187,7 +239,7 @@ pub fn auto_provision_user(
     provider_id: &str,
 ) -> Result<i64, AppError> {
     let now = now_ms();
-    
+
     // Generate a username from external_username or email
     let username = match (external_username, external_email) {
         (Some(uname), _) => uname.to_string(),

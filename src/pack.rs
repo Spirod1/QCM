@@ -1,4 +1,6 @@
-use crate::crypto::{derive_attempt_key, derive_block_key, derive_exam_version_key, derive_window_key, sha256_b64};
+use crate::crypto::{
+    derive_attempt_key, derive_block_key, derive_exam_version_key, derive_window_key, sha256_b64,
+};
 use crate::error::AppError;
 use crate::util::now_ms;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -71,18 +73,44 @@ pub fn build_attempt_pack(
 ) -> Result<String, AppError> {
     // Parse order definitions (created at attempt creation).
     let q_order: Vec<String> = serde_json::from_str(question_order_json).map_err(|_| {
-        AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Internal error.",
+        )
     })?;
     let choice_order_map: serde_json::Map<String, Value> = serde_json::from_str(choice_order_json)
-        .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
+        .map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
+        })?;
 
-    let exam_version_key = derive_exam_version_key(&state.root_secret, exam_version_id)
-        .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
-    let attempt_key = derive_attempt_key(&exam_version_key, attempt_id, attempt_seed)
-        .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
+    let exam_version_key =
+        derive_exam_version_key(&state.root_secret, exam_version_id).map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
+        })?;
+    let attempt_key =
+        derive_attempt_key(&exam_version_key, attempt_id, attempt_seed).map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
+        })?;
 
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Internal error.",
+        )
     })?;
 
     // Fetch all questions for exam_version into a map
@@ -91,7 +119,13 @@ pub fn build_attempt_pack(
             "SELECT question_id, qtype, stem, choices_json, tags_json, weight_milli
              FROM questions WHERE exam_version_id=?1",
         )
-        .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
+        .map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
+        })?;
     let rows = stmt
         .query_map(params![exam_version_id], |r| {
             Ok((
@@ -103,17 +137,24 @@ pub fn build_attempt_pack(
                 r.get::<_, i64>(5)?,
             ))
         })
-        .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
+        .map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
+        })?;
 
     let mut qmap = std::collections::HashMap::new();
     for row in rows {
         let (qid, qtype, stem, choices_json, tags_json, weight_milli) = row.map_err(|_| {
-            AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
         })?;
-        qmap.insert(
-            qid,
-            (qtype, stem, choices_json, tags_json, weight_milli),
-        );
+        qmap.insert(qid, (qtype, stem, choices_json, tags_json, weight_milli));
     }
 
     let window_size = state.cfg.exam.window_size;
@@ -121,13 +162,26 @@ pub fn build_attempt_pack(
     let mut meta: Vec<BlockMetaV1> = Vec::with_capacity(q_order.len());
 
     for (idx, qid) in q_order.iter().enumerate() {
-        let (qtype, stem, choices_json, tags_json, weight_milli) = qmap.get(qid).ok_or_else(|| {
-            AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Missing question in DB.")
-        })?.clone();
+        let (qtype, stem, choices_json, tags_json, weight_milli) = qmap
+            .get(qid)
+            .ok_or_else(|| {
+                AppError::new(
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Missing question in DB.",
+                )
+            })?
+            .clone();
 
         // Parse choices and apply per-attempt order
         let mut choices: Vec<ChoiceV1> = {
-            let raw: Vec<Value> = serde_json::from_str(&choices_json).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
+            let raw: Vec<Value> = serde_json::from_str(&choices_json).map_err(|_| {
+                AppError::new(
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Internal error.",
+                )
+            })?;
             raw.into_iter()
                 .filter_map(|v| {
                     Some(ChoiceV1 {
@@ -172,28 +226,60 @@ pub fn build_attempt_pack(
             weight_milli,
         };
         let plaintext = serde_json::to_vec(&block).map_err(|_| {
-            AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
         })?;
 
         let window_index = idx as i64; // sliding-window per-item keys (CDC)
         let window_key = derive_window_key(&attempt_key, window_index).map_err(|_| {
-            AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
         })?;
         let block_key = derive_block_key(&window_key, idx as i64).map_err(|_| {
-            AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
         })?;
 
-        let cipher = Aes256Gcm::new_from_slice(&block_key)
-            .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
+        let cipher = Aes256Gcm::new_from_slice(&block_key).map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Internal error.",
+            )
+        })?;
 
         let mut nonce_bytes = [0u8; 12];
-        { let mut rng = OsRng; rng.fill_bytes(&mut nonce_bytes); }
+        {
+            let mut rng = OsRng;
+            rng.fill_bytes(&mut nonce_bytes);
+        }
         let nonce = Nonce::from_slice(&nonce_bytes);
 
         let aad = aad_bytes(exam_version_id, attempt_id, idx as i64);
         let ciphertext = cipher
-            .encrypt(nonce, Payload { msg: &plaintext, aad: &aad })
-            .map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Encrypt failed."))?;
+            .encrypt(
+                nonce,
+                Payload {
+                    msg: &plaintext,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| {
+                AppError::new(
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Encrypt failed.",
+                )
+            })?;
 
         blocks.push((nonce_bytes.to_vec(), ciphertext));
 
@@ -216,7 +302,11 @@ pub fn build_attempt_pack(
         blocks: meta,
     };
     let manifest_bytes = serde_json::to_vec(&manifest).map_err(|_| {
-        AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Internal error.",
+        )
     })?;
     if manifest_bytes.len() > state.cfg.limits.max_manifest_bytes {
         return Err(AppError::new(
@@ -225,28 +315,94 @@ pub fn build_attempt_pack(
             "Manifest too large.",
         ));
     }
-// Write file
+    // Write file
     if let Some(parent) = out_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
     let mut f = fs::File::create(out_path).map_err(|_| {
-        AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Cannot create pack file.")
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Cannot create pack file.",
+        )
     })?;
 
     // Header
-    f.write_all(MAGIC).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
-    f.write_all(&PACK_VERSION.to_le_bytes()).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
-    f.write_all(&0u16.to_le_bytes()).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
-    f.write_all(&(manifest_bytes.len() as u32).to_le_bytes()).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
-    f.write_all(&(blocks.len() as u32).to_le_bytes()).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
-    f.write_all(&manifest_bytes).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
+    f.write_all(MAGIC).map_err(|_| {
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Write failed.",
+        )
+    })?;
+    f.write_all(&PACK_VERSION.to_le_bytes()).map_err(|_| {
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Write failed.",
+        )
+    })?;
+    f.write_all(&0u16.to_le_bytes()).map_err(|_| {
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Write failed.",
+        )
+    })?;
+    f.write_all(&(manifest_bytes.len() as u32).to_le_bytes())
+        .map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Write failed.",
+            )
+        })?;
+    f.write_all(&(blocks.len() as u32).to_le_bytes())
+        .map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Write failed.",
+            )
+        })?;
+    f.write_all(&manifest_bytes).map_err(|_| {
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Write failed.",
+        )
+    })?;
 
     for (nonce, ct) in blocks.into_iter() {
-        f.write_all(&nonce).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
-        f.write_all(&(ct.len() as u32).to_le_bytes()).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
-        f.write_all(&ct).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Write failed."))?;
+        f.write_all(&nonce).map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Write failed.",
+            )
+        })?;
+        f.write_all(&(ct.len() as u32).to_le_bytes()).map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Write failed.",
+            )
+        })?;
+        f.write_all(&ct).map_err(|_| {
+            AppError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "Write failed.",
+            )
+        })?;
     }
 
-    let bytes = fs::read(out_path).map_err(|_| AppError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", "Read failed."))?;
+    let bytes = fs::read(out_path).map_err(|_| {
+        AppError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Read failed.",
+        )
+    })?;
     Ok(sha256_b64(&bytes))
 }

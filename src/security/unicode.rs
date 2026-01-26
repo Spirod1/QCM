@@ -1,5 +1,5 @@
 //! Unicode validation and attack prevention
-//! 
+//!
 //! Defends against:
 //! - Zero-width character attacks (invisible text)
 //! - Bidirectional override attacks (text direction manipulation)
@@ -27,10 +27,18 @@ impl fmt::Display for ValidationError {
                 write!(f, "Zero-width character at position {}", pos)
             }
             ValidationError::BidiOverride(pos, c) => {
-                write!(f, "Bidirectional override character '{}' (U+{:04X}) at position {}", c, *c as u32, pos)
+                write!(
+                    f,
+                    "Bidirectional override character '{}' (U+{:04X}) at position {}",
+                    c, *c as u32, pos
+                )
             }
             ValidationError::Confusable(pos, c) => {
-                write!(f, "Confusable character '{}' (U+{:04X}) at position {}", c, *c as u32, pos)
+                write!(
+                    f,
+                    "Confusable character '{}' (U+{:04X}) at position {}",
+                    c, *c as u32, pos
+                )
             }
             ValidationError::PrivateUse(pos) => {
                 write!(f, "Private use area character at position {}", pos)
@@ -42,7 +50,7 @@ impl fmt::Display for ValidationError {
 impl std::error::Error for ValidationError {}
 
 /// Comprehensive Unicode validation
-/// 
+///
 /// Checks for dangerous Unicode characters that could be used in attacks:
 /// - Zero-width spaces (invisible text)
 /// - Bidirectional overrides (text direction manipulation)
@@ -51,17 +59,19 @@ impl std::error::Error for ValidationError {}
 pub fn validate_unicode_safe(s: &str) -> Result<(), ValidationError> {
     for (i, c) in s.char_indices() {
         // Block zero-width characters (invisible text)
-        if matches!(c, 
+        if matches!(
+            c,
             '\u{200B}' | // ZERO WIDTH SPACE
             '\u{200C}' | // ZERO WIDTH NON-JOINER
             '\u{200D}' | // ZERO WIDTH JOINER
-            '\u{FEFF}'   // ZERO WIDTH NO-BREAK SPACE (BOM)
+            '\u{FEFF}' // ZERO WIDTH NO-BREAK SPACE (BOM)
         ) {
             return Err(ValidationError::ZeroWidthChar(i));
         }
-        
+
         // Block bidirectional override (text direction attacks)
-        if matches!(c, 
+        if matches!(
+            c,
             '\u{202A}' | // LEFT-TO-RIGHT EMBEDDING
             '\u{202B}' | // RIGHT-TO-LEFT EMBEDDING
             '\u{202C}' | // POP DIRECTIONAL FORMATTING
@@ -70,20 +80,21 @@ pub fn validate_unicode_safe(s: &str) -> Result<(), ValidationError> {
             '\u{2066}' | // LEFT-TO-RIGHT ISOLATE
             '\u{2067}' | // RIGHT-TO-LEFT ISOLATE
             '\u{2068}' | // FIRST STRONG ISOLATE
-            '\u{2069}'   // POP DIRECTIONAL ISOLATE
+            '\u{2069}' // POP DIRECTIONAL ISOLATE
         ) {
             return Err(ValidationError::BidiOverride(i, c));
         }
-        
+
         // Block common confusables (homograph attacks)
         if is_confusable(c) {
             return Err(ValidationError::Confusable(i, c));
         }
-        
+
         // Block private use area
-        if ('\u{E000}'..='\u{F8FF}').contains(&c) ||
-           ('\u{F0000}'..='\u{FFFFD}').contains(&c) ||
-           ('\u{100000}'..='\u{10FFFD}').contains(&c) {
+        if ('\u{E000}'..='\u{F8FF}').contains(&c)
+            || ('\u{F0000}'..='\u{FFFFD}').contains(&c)
+            || ('\u{100000}'..='\u{10FFFD}').contains(&c)
+        {
             return Err(ValidationError::PrivateUse(i));
         }
     }
@@ -91,11 +102,12 @@ pub fn validate_unicode_safe(s: &str) -> Result<(), ValidationError> {
 }
 
 /// Check if a character is commonly used in homograph attacks
-/// 
+///
 /// Returns true for characters that look similar to ASCII but are from different scripts
 fn is_confusable(c: char) -> bool {
     // Cyrillic confusables that look like Latin letters
-    matches!(c,
+    matches!(
+        c,
         // Cyrillic that look like Latin lowercase
         '\u{0430}' | // Cyrillic а looks like Latin a
         '\u{0435}' | // Cyrillic е looks like Latin e
@@ -118,12 +130,12 @@ fn is_confusable(c: char) -> bool {
         '\u{0421}' | // Cyrillic С looks like Latin C
         '\u{0422}' | // Cyrillic Т looks like Latin T
         '\u{0425}' | // Cyrillic Х looks like Latin X
-        '\u{0405}'   // Cyrillic Ѕ looks like Latin S
+        '\u{0405}' // Cyrillic Ѕ looks like Latin S
     )
 }
 
 /// Quick check if text is safe (ASCII + common safe Unicode)
-/// 
+///
 /// Returns true if the text contains only:
 /// - ASCII printable characters
 /// - Common safe Unicode (basic Latin supplement, spaces)
@@ -133,13 +145,13 @@ pub fn is_safe_text(s: &str) -> bool {
         if c.is_ascii() {
             return c.is_ascii_graphic() || c == ' ' || c == '\t' || c == '\n' || c == '\r';
         }
-        
+
         // Allow common safe Unicode ranges
         // Latin-1 Supplement (but not control chars)
         if ('\u{00A0}'..='\u{00FF}').contains(&c) {
             return true;
         }
-        
+
         // Block everything else for maximum safety
         false
     })
@@ -176,7 +188,7 @@ mod tests {
     fn test_confusable_rejection() {
         // Cyrillic 'а' (U+0430) looks like Latin 'a'
         assert!(validate_unicode_safe("hеllo").is_err()); // е is Cyrillic
-        // Cyrillic 'о' looks like Latin 'o'
+                                                          // Cyrillic 'о' looks like Latin 'o'
         assert!(validate_unicode_safe("gооgle").is_err()); // о is Cyrillic
     }
 
@@ -192,10 +204,10 @@ mod tests {
         assert!(is_safe_text("Hello, World!"));
         assert!(is_safe_text("user@example.com"));
         assert!(is_safe_text("Test 123"));
-        
+
         // Reject zero-width
         assert!(!is_safe_text("hello\u{200B}world"));
-        
+
         // Reject Cyrillic
         assert!(!is_safe_text("привет"));
     }

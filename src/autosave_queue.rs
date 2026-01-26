@@ -63,7 +63,8 @@ async fn autosave_writer_loop(state: crate::state::AppState, mut rx: mpsc::Recei
 
         let st2 = state.clone();
         // Use spawn_blocking: rusqlite is blocking and we want to keep tokio threads responsive.
-        let _ = tokio::task::spawn_blocking(move || process_autosave_batch_blocking(&st2, batch)).await;
+        let _ =
+            tokio::task::spawn_blocking(move || process_autosave_batch_blocking(&st2, batch)).await;
     }
 }
 
@@ -203,8 +204,8 @@ fn apply_one_autosave_in_tx(
         .optional()
         .map_err(internal_err)?;
 
-    let (astate, writer_db, last_client_seq_i64, hb_secret_b64) = row
-        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+    let (astate, writer_db, last_client_seq_i64, hb_secret_b64) =
+        row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
 
     let current_state = AttemptState::parse(&astate).ok_or_else(|| {
         AppError::new(
@@ -216,7 +217,10 @@ fn apply_one_autosave_in_tx(
     if current_state == AttemptState::Sealed {
         return Err(AppError::new(status_locked(), "sealed", "Attempt sealed."));
     }
-    require_state(current_state, &[AttemptState::Active, AttemptState::Lockdown])?;
+    require_state(
+        current_state,
+        &[AttemptState::Active, AttemptState::Lockdown],
+    )?;
 
     // Key endpoints should flush heartbeat RAM (best effort) when durable mode is batch/none.
     maybe_flush_heartbeat_ram_best_effort(tx, &job.attempt_id, state);
@@ -270,7 +274,11 @@ fn apply_one_autosave_in_tx(
         job.body.answers.len()
     );
     let provided = crate::native::b64_decode_32(&job.body.hmac_b64).map_err(|_| {
-        AppError::new(StatusCode::BAD_REQUEST, "bad_hmac_b64", "Invalid hmac_b64 encoding.")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_hmac_b64",
+            "Invalid hmac_b64 encoding.",
+        )
     })?;
     let expected = crate::crypto::hmac_sha256(&hb_secret, msg.as_bytes());
     if !crate::native::ct_eq_32(&expected, &provided) {
@@ -334,7 +342,11 @@ fn apply_one_autosave_in_tx(
     Ok(resp)
 }
 
-fn maybe_flush_heartbeat_ram_best_effort(tx: &rusqlite::Transaction, attempt_id: &str, state: &crate::state::AppState) {
+fn maybe_flush_heartbeat_ram_best_effort(
+    tx: &rusqlite::Transaction,
+    attempt_id: &str,
+    state: &crate::state::AppState,
+) {
     use rusqlite::params;
 
     let mode = crate::state::HeartbeatDurableMode::from_cfg(&state.cfg);
@@ -343,7 +355,9 @@ fn maybe_flush_heartbeat_ram_best_effort(tx: &rusqlite::Transaction, attempt_id:
     }
 
     let snap = state.heartbeat_ram.get(attempt_id).map(|g| g.clone());
-    let Some(s) = snap else { return; };
+    let Some(s) = snap else {
+        return;
+    };
     if !s.dirty {
         return;
     }

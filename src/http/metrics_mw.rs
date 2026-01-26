@@ -1,6 +1,5 @@
-
-use axum::extract::MatchedPath;
 use axum::body::Body;
+use axum::extract::MatchedPath;
 use axum::http::Request;
 use axum::middleware::Next;
 use axum::response::Response;
@@ -20,7 +19,10 @@ pub async fn http_metrics_middleware(req: Request<Body>, next: Next<Body>) -> Re
     };
 
     let uri_path = req.uri().path().to_string();
-    let matched = req.extensions().get::<MatchedPath>().map(|m| m.as_str().to_string());
+    let matched = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|m| m.as_str().to_string());
     let route_label = normalize_route(matched.as_deref(), &uri_path);
 
     let res = next.run(req).await;

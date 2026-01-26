@@ -55,8 +55,8 @@ pub fn router() -> Router<AppState> {
         .route("/sso/oidc/:provider_id/callback", get(oidc_callback))
         // LDAP endpoint
         .route("/sso/ldap/:provider_id/auth", post(ldap_auth))
-        // Grade export - TEMPORARILY DISABLED
-        // .route("/admin/exams/:exam_id/grades/export", get(export_grades))
+    // Grade export - TEMPORARILY DISABLED
+    // .route("/admin/exams/:exam_id/grades/export", get(export_grades))
 }
 
 // ===== Admin - Provider Management =====
@@ -103,9 +103,7 @@ async fn create_provider(
         )
     })?;
 
-    Ok(Json(OkResponse {
-        ok: true,
-    }))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 async fn list_providers_admin(
@@ -139,8 +137,8 @@ async fn list_providers_admin(
             };
 
             let config_json: String = row.get(4)?;
-            let config = serde_json::from_str(&config_json)
-                .map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let config =
+                serde_json::from_str(&config_json).map_err(|_| rusqlite::Error::InvalidQuery)?;
 
             Ok(models::SSOProvider {
                 provider_id: row.get(0)?,
@@ -218,9 +216,7 @@ async fn delete_provider(
         )
     })?;
 
-    Ok(Json(OkResponse {
-        ok: true,
-    }))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 // ===== Public - Provider List =====
@@ -337,7 +333,7 @@ async fn saml_metadata(
     Path(provider_id): Path<String>,
 ) -> Result<String, AppError> {
     let conn = map_db_err(crate::db::conn(&state.db))?;
-    
+
     // Fetch provider config
     let config_json: String = conn
         .query_row(

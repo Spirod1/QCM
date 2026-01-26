@@ -119,7 +119,7 @@ fn export_to_json(export: &GradeExport) -> Result<String, AppError> {
 
 fn export_to_csv(export: &GradeExport) -> Result<String, AppError> {
     let mut wtr = csv::Writer::from_writer(vec![]);
-    
+
     // Write header
     wtr.write_record(&[
         "student_id",
@@ -179,27 +179,57 @@ fn export_to_xml(export: &GradeExport) -> Result<String, AppError> {
     let mut xml = String::new();
     xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.push_str("<gradeExport>\n");
-    xml.push_str(&format!("  <examId>{}</examId>\n", escape_xml(&export.exam_id)));
-    xml.push_str(&format!("  <examTitle>{}</examTitle>\n", escape_xml(&export.exam_title)));
-    xml.push_str(&format!("  <exportDate>{}</exportDate>\n", escape_xml(&export.export_date)));
+    xml.push_str(&format!(
+        "  <examId>{}</examId>\n",
+        escape_xml(&export.exam_id)
+    ));
+    xml.push_str(&format!(
+        "  <examTitle>{}</examTitle>\n",
+        escape_xml(&export.exam_title)
+    ));
+    xml.push_str(&format!(
+        "  <exportDate>{}</exportDate>\n",
+        escape_xml(&export.export_date)
+    ));
     xml.push_str(&format!("  <scale>{}</scale>\n", escape_xml(&export.scale)));
     xml.push_str("  <grades>\n");
-    
+
     for grade in &export.grades {
         xml.push_str("    <student>\n");
-        xml.push_str(&format!("      <id>{}</id>\n", escape_xml(&grade.student_id)));
-        xml.push_str(&format!("      <username>{}</username>\n", escape_xml(&grade.student_username)));
-        xml.push_str(&format!("      <score>{}</score>\n", escape_xml(&grade.score)));
-        xml.push_str(&format!("      <maxScore>{}</maxScore>\n", escape_xml(&grade.max_score)));
-        xml.push_str(&format!("      <percentage>{:.2}</percentage>\n", grade.percentage));
-        xml.push_str(&format!("      <grade>{}</grade>\n", escape_xml(&grade.grade)));
-        xml.push_str(&format!("      <completedAt>{}</completedAt>\n", escape_xml(&grade.completed_at)));
+        xml.push_str(&format!(
+            "      <id>{}</id>\n",
+            escape_xml(&grade.student_id)
+        ));
+        xml.push_str(&format!(
+            "      <username>{}</username>\n",
+            escape_xml(&grade.student_username)
+        ));
+        xml.push_str(&format!(
+            "      <score>{}</score>\n",
+            escape_xml(&grade.score)
+        ));
+        xml.push_str(&format!(
+            "      <maxScore>{}</maxScore>\n",
+            escape_xml(&grade.max_score)
+        ));
+        xml.push_str(&format!(
+            "      <percentage>{:.2}</percentage>\n",
+            grade.percentage
+        ));
+        xml.push_str(&format!(
+            "      <grade>{}</grade>\n",
+            escape_xml(&grade.grade)
+        ));
+        xml.push_str(&format!(
+            "      <completedAt>{}</completedAt>\n",
+            escape_xml(&grade.completed_at)
+        ));
         xml.push_str("    </student>\n");
     }
-    
+
     xml.push_str("  </grades>\n");
     xml.push_str("</gradeExport>");
-    
+
     Ok(xml)
 }
 
@@ -275,7 +305,7 @@ mod tests {
         assert_eq!(convert_grade(95.0, &GradeScale::Letter), "A");
         assert_eq!(convert_grade(95.0, &GradeScale::ECTS), "A");
         assert_eq!(convert_grade(95.0, &GradeScale::Percentage), "95.0%");
-        
+
         assert_eq!(convert_grade(75.0, &GradeScale::Letter), "C");
         assert_eq!(convert_grade(50.0, &GradeScale::ECTS), "E");
     }

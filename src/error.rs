@@ -68,20 +68,19 @@ impl IntoResponse for AppError {
                 retry_after_ms: self.retry_after_ms,
             },
         };
-        
-let mut resp = (self.http, Json(env)).into_response();
-if let Some(ms) = self.retry_after_ms {
-    let secs = ((ms + 999) / 1000).max(1);
-    resp.headers_mut().insert(
-        axum::http::header::RETRY_AFTER,
-        axum::http::HeaderValue::from_str(&secs.to_string())
-            .unwrap_or_else(|_| axum::http::HeaderValue::from_static("1")),
-    );
-}
-resp
+
+        let mut resp = (self.http, Json(env)).into_response();
+        if let Some(ms) = self.retry_after_ms {
+            let secs = ((ms + 999) / 1000).max(1);
+            resp.headers_mut().insert(
+                axum::http::header::RETRY_AFTER,
+                axum::http::HeaderValue::from_str(&secs.to_string())
+                    .unwrap_or_else(|_| axum::http::HeaderValue::from_static("1")),
+            );
+        }
+        resp
     }
 }
-
 
 impl std::fmt::Display for AppError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -94,6 +93,10 @@ impl std::error::Error for AppError {}
 impl From<rusqlite::Error> for AppError {
     fn from(_: rusqlite::Error) -> Self {
         // Never leak DB internals to clients.
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database error.")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database error.",
+        )
     }
 }

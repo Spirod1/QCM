@@ -1,16 +1,16 @@
 #![allow(dead_code)]
 
 use crate::error::AppError;
-use crate::models::{AuthContext, ExamDraftV1, ExamDraftQuestionV1, Role};
-use crate::util::{now_ms, b64url_encode};
+use crate::models::{AuthContext, ExamDraftQuestionV1, ExamDraftV1, Role};
 use crate::state::AppState;
+use crate::util::{b64url_encode, now_ms};
+use axum::body::{boxed, Body};
 use axum::extract::{Extension, Path, State};
-use axum::http::{StatusCode, header};
-use axum::body::{Body, boxed};
+use axum::http::{header, StatusCode};
 use axum::response::Response;
 use axum::Json;
-use rusqlite::{params, OptionalExtension};
 use rand_core::{OsRng, RngCore};
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -25,23 +25,50 @@ pub fn router() -> axum::Router<crate::state::AppState> {
         .route("/admin/exam/:exam_version_id/close", post(post_close))
         .route("/admin/exam/:exam_version_id/incident", post(post_incident))
         .route("/admin/allowlist/images", post(post_allowlist_images))
-        .route("/admin/exam/:exam_version_id/access_link", post(crate::access_links::post_create_access_link))
-        .route("/admin/exam/:exam_version_id/access_links", get(crate::access_links::get_list_access_links))
-        .route("/admin/access_link/:link_id/revoke", post(crate::access_links::post_revoke_access_link))
-        .route("/admin/access_link/:link_id/qr", get(crate::access_links::get_access_link_qr))
+        .route(
+            "/admin/exam/:exam_version_id/access_link",
+            post(crate::access_links::post_create_access_link),
+        )
+        .route(
+            "/admin/exam/:exam_version_id/access_links",
+            get(crate::access_links::get_list_access_links),
+        )
+        .route(
+            "/admin/access_link/:link_id/revoke",
+            post(crate::access_links::post_revoke_access_link),
+        )
+        .route(
+            "/admin/access_link/:link_id/qr",
+            get(crate::access_links::get_access_link_qr),
+        )
         .route("/admin/stats", get(get_stats))
         .route("/admin/exams", get(get_exams))
-        .route("/admin/exam/:exam_version_id/draft", get(get_exam_draft).post(post_exam_draft))
-        .route("/admin/exam/:exam_version_id/draft/validate", post(post_validate_exam_draft))
-        .route("/admin/exam/:exam_version_id/export_draft.json", get(get_export_exam_draft))
+        .route(
+            "/admin/exam/:exam_version_id/draft",
+            get(get_exam_draft).post(post_exam_draft),
+        )
+        .route(
+            "/admin/exam/:exam_version_id/draft/validate",
+            post(post_validate_exam_draft),
+        )
+        .route(
+            "/admin/exam/:exam_version_id/export_draft.json",
+            get(get_export_exam_draft),
+        )
         .route("/admin/qcm/:exam_version_id/export", get(export_qcm))
         .route("/admin/exam/import_draft", post(post_import_draft))
         .route("/admin/qcm/import", post(post_import_qcm))
         .route("/admin/cohorts", post(post_create_cohort).get(get_cohorts))
         .route("/admin/cohorts/:cohort_id/members", get(get_cohort_members))
-        .route("/admin/cohorts/:cohort_id/import_csv", post(post_import_csv))
+        .route(
+            "/admin/cohorts/:cohort_id/import_csv",
+            post(post_import_csv),
+        )
         .route("/admin/users/:user_id/disable", post(post_disable_user))
-        .route("/admin/users/:user_id/accommodations", put(put_user_accommodations).get(get_user_accommodations))
+        .route(
+            "/admin/users/:user_id/accommodations",
+            put(put_user_accommodations).get(get_user_accommodations),
+        )
         .route("/admin/qcm/:exam_version_id/preview", get(get_preview))
 }
 
@@ -65,13 +92,19 @@ pub async fn post_upsert_draft(
     let ctx = ctx;
     validate_draft(&body.draft)?;
 
-    let exam_id = body.exam_id.unwrap_or_else(|| format!("exam_{}", Uuid::new_v4()));
+    let exam_id = body
+        .exam_id
+        .unwrap_or_else(|| format!("exam_{}", Uuid::new_v4()));
     let now = now_ms();
     let draft_json = serde_json::to_string(&body.draft).map_err(internal_err)?;
 
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let exists = conn
-        .query_row("SELECT 1 FROM exams WHERE exam_id=?1", params![exam_id], |r| r.get::<_, i64>(0))
+        .query_row(
+            "SELECT 1 FROM exams WHERE exam_id=?1",
+            params![exam_id],
+            |r| r.get::<_, i64>(0),
+        )
         .optional()
         .map_err(internal_err)?
         .is_some();
@@ -89,7 +122,14 @@ pub async fn post_upsert_draft(
             ],
         )
         .map_err(internal_err)?;
-        audit(&conn, Some(&ctx), "exam.draft_updated", Some("exam"), Some(&exam_id), &json!({}).to_string())?;
+        audit(
+            &conn,
+            Some(&ctx),
+            "exam.draft_updated",
+            Some("exam"),
+            Some(&exam_id),
+            &json!({}).to_string(),
+        )?;
     } else {
         conn.execute(
             "INSERT INTO exams(exam_id, title, duration_ms, question_order_random, draft_json, created_at_ms, updated_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7)",
@@ -104,7 +144,14 @@ pub async fn post_upsert_draft(
             ],
         )
         .map_err(internal_err)?;
-        audit(&conn, Some(&ctx), "exam.draft_created", Some("exam"), Some(&exam_id), &json!({}).to_string())?;
+        audit(
+            &conn,
+            Some(&ctx),
+            "exam.draft_created",
+            Some("exam"),
+            Some(&exam_id),
+            &json!({}).to_string(),
+        )?;
     }
 
     Ok(Json(UpsertDraftResponse { exam_id }))
@@ -127,13 +174,21 @@ pub async fn post_publish(
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     let draft_json: String = conn
-        .query_row("SELECT draft_json FROM exams WHERE exam_id=?1", params![exam_id], |r| r.get(0))
+        .query_row(
+            "SELECT draft_json FROM exams WHERE exam_id=?1",
+            params![exam_id],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(internal_err)?
         .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Exam not found."))?;
 
     let draft: ExamDraftV1 = serde_json::from_str(&draft_json).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Draft parse error.")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Draft parse error.",
+        )
     })?;
     validate_draft(&draft)?;
 
@@ -173,7 +228,14 @@ pub async fn post_publish(
         insert_question(&tx, &exam_version_id, pos as i64, q)?;
     }
 
-    audit(&tx, Some(&ctx), "exam_version.published", Some("exam_version"), Some(&exam_version_id), &json!({"exam_id": exam_id, "version_num": version_num}).to_string())?;
+    audit(
+        &tx,
+        Some(&ctx),
+        "exam_version.published",
+        Some("exam_version"),
+        Some(&exam_version_id),
+        &json!({"exam_id": exam_id, "version_num": version_num}).to_string(),
+    )?;
 
     tx.commit().map_err(internal_err)?;
 
@@ -194,13 +256,25 @@ fn insert_question(
     let stem = q.stem.clone();
     let weight = q.weight_milli.unwrap_or(10_000);
     if !(1000..=100000).contains(&weight) {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_weight", "Invalid weight_milli."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_weight",
+            "Invalid weight_milli.",
+        ));
     }
     if q.choices.len() < 2 || q.choices.len() > 12 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_choices", "Invalid choices count."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_choices",
+            "Invalid choices count.",
+        ));
     }
     if qtype == "TF" && q.choices.len() != 2 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_choices", "TF requires exactly 2 choices."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_choices",
+            "TF requires exactly 2 choices.",
+        ));
     }
     // generate choices with ids
     let mut choices: Vec<Value> = Vec::new();
@@ -227,27 +301,82 @@ fn insert_question(
     Ok(())
 }
 
-fn build_answer_key(qtype: &str, draft_answer: &Value, choices: &[Value]) -> Result<Value, AppError> {
+fn build_answer_key(
+    qtype: &str,
+    draft_answer: &Value,
+    choices: &[Value],
+) -> Result<Value, AppError> {
     match qtype {
         "SCQ" => {
-            let idx = draft_answer.get("scq_index").and_then(|v| v.as_i64()).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "SCQ answer requires scq_index."))?;
-            let choice = choices.get(idx as usize).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "SCQ index out of range."))?;
+            let idx = draft_answer
+                .get("scq_index")
+                .and_then(|v| v.as_i64())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "SCQ answer requires scq_index.",
+                    )
+                })?;
+            let choice = choices.get(idx as usize).ok_or_else(|| {
+                AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_answer",
+                    "SCQ index out of range.",
+                )
+            })?;
             let cid = choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
             Ok(json!({"scq_choice_id": cid}))
         }
         "TF" => {
-            let val = draft_answer.get("tf_value").and_then(|v| v.as_bool()).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "TF answer requires tf_value."))?;
+            let val = draft_answer
+                .get("tf_value")
+                .and_then(|v| v.as_bool())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "TF answer requires tf_value.",
+                    )
+                })?;
             let idx = if val { 0 } else { 1 };
-            let choice = choices.get(idx).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "TF requires 2 choices."))?;
+            let choice = choices.get(idx).ok_or_else(|| {
+                AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_answer",
+                    "TF requires 2 choices.",
+                )
+            })?;
             let cid = choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
             Ok(json!({"tf_choice_id": cid}))
         }
         "MCQ" => {
-            let arr = draft_answer.get("mcq_indices").and_then(|v| v.as_array()).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MCQ answer requires mcq_indices."))?;
+            let arr = draft_answer
+                .get("mcq_indices")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "MCQ answer requires mcq_indices.",
+                    )
+                })?;
             let mut ids: Vec<String> = Vec::new();
             for v in arr {
-                let idx = v.as_i64().ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MCQ indices must be integers."))?;
-                let choice = choices.get(idx as usize).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MCQ index out of range."))?;
+                let idx = v.as_i64().ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "MCQ indices must be integers.",
+                    )
+                })?;
+                let choice = choices.get(idx as usize).ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "MCQ index out of range.",
+                    )
+                })?;
                 let cid = choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 ids.push(cid.to_string());
             }
@@ -257,11 +386,32 @@ fn build_answer_key(qtype: &str, draft_answer: &Value, choices: &[Value]) -> Res
         }
         "ORD" => {
             // Ordering: expects "ord_indices" array with correct order
-            let arr = draft_answer.get("ord_indices").and_then(|v| v.as_array()).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "ORD answer requires ord_indices."))?;
+            let arr = draft_answer
+                .get("ord_indices")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "ORD answer requires ord_indices.",
+                    )
+                })?;
             let mut ids: Vec<String> = Vec::new();
             for v in arr {
-                let idx = v.as_i64().ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "ORD indices must be integers."))?;
-                let choice = choices.get(idx as usize).ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "ORD index out of range."))?;
+                let idx = v.as_i64().ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "ORD indices must be integers.",
+                    )
+                })?;
+                let choice = choices.get(idx as usize).ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "ORD index out of range.",
+                    )
+                })?;
                 let cid = choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 ids.push(cid.to_string());
             }
@@ -269,17 +419,36 @@ fn build_answer_key(qtype: &str, draft_answer: &Value, choices: &[Value]) -> Res
         }
         "SHORT" => {
             // Short answer: expects "accepted_answers" array, "case_sensitive" bool, "trim_whitespace" bool
-            let accepted = draft_answer.get("accepted_answers").and_then(|v| v.as_array())
-                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "SHORT answer requires accepted_answers array."))?;
-            let accepted_strs: Vec<String> = accepted.iter()
+            let accepted = draft_answer
+                .get("accepted_answers")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "SHORT answer requires accepted_answers array.",
+                    )
+                })?;
+            let accepted_strs: Vec<String> = accepted
+                .iter()
                 .filter_map(|v| v.as_str())
                 .map(|s| s.to_string())
                 .collect();
             if accepted_strs.is_empty() {
-                return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "SHORT answer requires at least one accepted answer."));
+                return Err(AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_answer",
+                    "SHORT answer requires at least one accepted answer.",
+                ));
             }
-            let case_sensitive = draft_answer.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
-            let trim_whitespace = draft_answer.get("trim_whitespace").and_then(|v| v.as_bool()).unwrap_or(true);
+            let case_sensitive = draft_answer
+                .get("case_sensitive")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let trim_whitespace = draft_answer
+                .get("trim_whitespace")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
             Ok(json!({
                 "short_accepted_answers": accepted_strs,
                 "short_case_sensitive": case_sensitive,
@@ -288,40 +457,101 @@ fn build_answer_key(qtype: &str, draft_answer: &Value, choices: &[Value]) -> Res
         }
         "MATCH" => {
             // Matching: expects "pairs" array with {left_index, right_index}
-            let pairs = draft_answer.get("pairs").and_then(|v| v.as_array())
-                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH answer requires pairs array."))?;
+            let pairs = draft_answer
+                .get("pairs")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "MATCH answer requires pairs array.",
+                    )
+                })?;
             let mut pair_objs: Vec<Value> = Vec::new();
             for p in pairs {
-                let left_idx = p.get("left_index").and_then(|v| v.as_i64())
-                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH pair requires left_index."))?;
-                let right_idx = p.get("right_index").and_then(|v| v.as_i64())
-                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH pair requires right_index."))?;
-                let left_choice = choices.get(left_idx as usize)
-                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH left_index out of range."))?;
-                let right_choice = choices.get(right_idx as usize)
-                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "MATCH right_index out of range."))?;
+                let left_idx = p
+                    .get("left_index")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| {
+                        AppError::new(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_answer",
+                            "MATCH pair requires left_index.",
+                        )
+                    })?;
+                let right_idx = p
+                    .get("right_index")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| {
+                        AppError::new(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_answer",
+                            "MATCH pair requires right_index.",
+                        )
+                    })?;
+                let left_choice = choices.get(left_idx as usize).ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "MATCH left_index out of range.",
+                    )
+                })?;
+                let right_choice = choices.get(right_idx as usize).ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "MATCH right_index out of range.",
+                    )
+                })?;
                 let left_id = left_choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                let right_id = right_choice.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let right_id = right_choice
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 pair_objs.push(json!({"left_id": left_id, "right_id": right_id}));
             }
             Ok(json!({"match_pairs": pair_objs}))
         }
         "FILL" => {
             // Fill in the blank: expects "blanks" array with {blank_id, accepted_answers, case_sensitive}
-            let blanks = draft_answer.get("blanks").and_then(|v| v.as_array())
-                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "FILL answer requires blanks array."))?;
+            let blanks = draft_answer
+                .get("blanks")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "FILL answer requires blanks array.",
+                    )
+                })?;
             let mut blank_objs: Vec<Value> = Vec::new();
             for (idx, b) in blanks.iter().enumerate() {
-                let accepted = b.get("accepted_answers").and_then(|v| v.as_array())
-                    .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "FILL blank requires accepted_answers."))?;
-                let accepted_strs: Vec<String> = accepted.iter()
+                let accepted = b
+                    .get("accepted_answers")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| {
+                        AppError::new(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_answer",
+                            "FILL blank requires accepted_answers.",
+                        )
+                    })?;
+                let accepted_strs: Vec<String> = accepted
+                    .iter()
                     .filter_map(|v| v.as_str())
                     .map(|s| s.to_string())
                     .collect();
                 if accepted_strs.is_empty() {
-                    return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "FILL blank requires at least one accepted answer."));
+                    return Err(AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "FILL blank requires at least one accepted answer.",
+                    ));
                 }
-                let case_sensitive = b.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+                let case_sensitive = b
+                    .get("case_sensitive")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 blank_objs.push(json!({
                     "blank_id": format!("blank_{}", idx),
                     "accepted_answers": accepted_strs,
@@ -332,13 +562,36 @@ fn build_answer_key(qtype: &str, draft_answer: &Value, choices: &[Value]) -> Res
         }
         "NUMERIC" => {
             // Numeric: expects "value" (f64), "tolerance" (f64), "tolerance_type" ("Absolute" | "Percentage")
-            let value = draft_answer.get("value").and_then(|v| v.as_f64())
-                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "NUMERIC answer requires value."))?;
-            let tolerance = draft_answer.get("tolerance").and_then(|v| v.as_f64())
-                .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "NUMERIC answer requires tolerance."))?;
-            let tolerance_type = draft_answer.get("tolerance_type").and_then(|v| v.as_str()).unwrap_or("Absolute");
+            let value = draft_answer
+                .get("value")
+                .and_then(|v| v.as_f64())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "NUMERIC answer requires value.",
+                    )
+                })?;
+            let tolerance = draft_answer
+                .get("tolerance")
+                .and_then(|v| v.as_f64())
+                .ok_or_else(|| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_answer",
+                        "NUMERIC answer requires tolerance.",
+                    )
+                })?;
+            let tolerance_type = draft_answer
+                .get("tolerance_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Absolute");
             if tolerance_type != "Absolute" && tolerance_type != "Percentage" {
-                return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_answer", "NUMERIC tolerance_type must be 'Absolute' or 'Percentage'."));
+                return Err(AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_answer",
+                    "NUMERIC tolerance_type must be 'Absolute' or 'Percentage'.",
+                ));
             }
             Ok(json!({
                 "numeric_value": value,
@@ -346,7 +599,11 @@ fn build_answer_key(qtype: &str, draft_answer: &Value, choices: &[Value]) -> Res
                 "numeric_tolerance_type": tolerance_type
             }))
         }
-        _ => Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_type", "Invalid question type.")),
+        _ => Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_type",
+            "Invalid question type.",
+        )),
     }
 }
 
@@ -371,10 +628,24 @@ pub async fn post_arm(
         )
         .map_err(internal_err)?;
     if updated != 1 {
-        return Err(AppError::new(StatusCode::CONFLICT, "invalid_state", "Cannot arm from current state."));
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "invalid_state",
+            "Cannot arm from current state.",
+        ));
     }
-    audit(&conn, Some(&ctx), "exam_version.armed", Some("exam_version"), Some(&exam_version_id), &json!({}).to_string())?;
-    Ok(Json(SimpleOk { ok: true, state: "ARMED".to_string() }))
+    audit(
+        &conn,
+        Some(&ctx),
+        "exam_version.armed",
+        Some("exam_version"),
+        Some(&exam_version_id),
+        &json!({}).to_string(),
+    )?;
+    Ok(Json(SimpleOk {
+        ok: true,
+        state: "ARMED".to_string(),
+    }))
 }
 
 pub async fn post_start(
@@ -484,8 +755,6 @@ pub async fn post_close(
     }))
 }
 
-
-
 #[derive(Debug, Deserialize)]
 pub struct IncidentRequest {
     pub enable: bool,
@@ -505,8 +774,18 @@ pub async fn post_incident(
         params![if body.enable { 1 } else { 0 }, exam_version_id],
     )
     .map_err(internal_err)?;
-    audit(&conn, Some(&ctx), "exam_version.incident", Some("exam_version"), Some(&exam_version_id), &json!({"enable": body.enable}).to_string())?;
-    Ok(Json(SimpleOk { ok: true, state: "OK".to_string() }))
+    audit(
+        &conn,
+        Some(&ctx),
+        "exam_version.incident",
+        Some("exam_version"),
+        Some(&exam_version_id),
+        &json!({"enable": body.enable}).to_string(),
+    )?;
+    Ok(Json(SimpleOk {
+        ok: true,
+        state: "OK".to_string(),
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -528,7 +807,11 @@ pub async fn post_allowlist_images(
     // ctx already enforced by middleware (require_admin)
     let ctx = ctx;
     if body.hosts.len() > 200 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "too_many_hosts", "Too many hosts."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "too_many_hosts",
+            "Too many hosts.",
+        ));
     }
     let mut cleaned: Vec<String> = Vec::new();
     for h in body.hosts.iter() {
@@ -537,7 +820,11 @@ pub async fn post_allowlist_images(
             continue;
         }
         if host.contains("://") || host.contains("/") || host.contains("\\") {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_host", "Hosts must be bare hostnames."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_host",
+                "Hosts must be bare hostnames.",
+            ));
         }
         cleaned.push(host);
     }
@@ -546,7 +833,8 @@ pub async fn post_allowlist_images(
 
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let tx = conn.transaction().map_err(internal_err)?;
-    tx.execute("DELETE FROM allowlist_images", []).map_err(internal_err)?;
+    tx.execute("DELETE FROM allowlist_images", [])
+        .map_err(internal_err)?;
     for host in cleaned.iter() {
         tx.execute(
             "INSERT INTO allowlist_images(host, created_at_ms, created_by_user_id) VALUES(?1,?2,?3)",
@@ -554,10 +842,20 @@ pub async fn post_allowlist_images(
         )
         .map_err(internal_err)?;
     }
-    audit(&tx, Some(&ctx), "training.allowlist_updated", Some("allowlist_images"), None, &json!({"count": cleaned.len()}).to_string())?;
+    audit(
+        &tx,
+        Some(&ctx),
+        "training.allowlist_updated",
+        Some("allowlist_images"),
+        None,
+        &json!({"count": cleaned.len()}).to_string(),
+    )?;
     tx.commit().map_err(internal_err)?;
 
-    Ok(Json(AllowlistImagesResponse { ok: true, count: cleaned.len() }))
+    Ok(Json(AllowlistImagesResponse {
+        ok: true,
+        count: cleaned.len(),
+    }))
 }
 
 #[derive(Debug, Serialize)]
@@ -573,12 +871,29 @@ pub struct StatsResponse {
 pub async fn get_stats(
     State(state): State<crate::state::AppState>,
     Extension(_ctx): Extension<AuthContext>,
-) -> Result<Json<StatsResponse>, AppError> {    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    let users = conn.query_row("SELECT COUNT(1) FROM users", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
-    let exams = conn.query_row("SELECT COUNT(1) FROM exams", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
-    let versions = conn.query_row("SELECT COUNT(1) FROM exam_versions", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
-    let attempts_total = conn.query_row("SELECT COUNT(1) FROM attempts", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
-    let attempts_active = conn.query_row("SELECT COUNT(1) FROM attempts WHERE state IN ('PREOPEN','ACTIVE','LOCKDOWN')", [], |r| r.get::<_, i64>(0)).map_err(internal_err)?;
+) -> Result<Json<StatsResponse>, AppError> {
+    let conn = crate::db::conn(&state.db).map_err(internal_err)?;
+    let users = conn
+        .query_row("SELECT COUNT(1) FROM users", [], |r| r.get::<_, i64>(0))
+        .map_err(internal_err)?;
+    let exams = conn
+        .query_row("SELECT COUNT(1) FROM exams", [], |r| r.get::<_, i64>(0))
+        .map_err(internal_err)?;
+    let versions = conn
+        .query_row("SELECT COUNT(1) FROM exam_versions", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .map_err(internal_err)?;
+    let attempts_total = conn
+        .query_row("SELECT COUNT(1) FROM attempts", [], |r| r.get::<_, i64>(0))
+        .map_err(internal_err)?;
+    let attempts_active = conn
+        .query_row(
+            "SELECT COUNT(1) FROM attempts WHERE state IN ('PREOPEN','ACTIVE','LOCKDOWN')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(internal_err)?;
     Ok(Json(StatsResponse {
         server_now_ms: now_ms(),
         users,
@@ -588,7 +903,6 @@ pub async fn get_stats(
         attempts_active,
     }))
 }
-
 
 // --- admin item editor (draft) ---
 
@@ -717,21 +1031,38 @@ fn resolve_exam_id(conn: &rusqlite::Connection, id: &str) -> Result<String, AppE
         return Ok(exam_id);
     }
     if let Some(exam_id) = conn
-        .query_row("SELECT exam_id FROM exams WHERE exam_id=?1", params![id], |r| r.get::<_, String>(0))
+        .query_row(
+            "SELECT exam_id FROM exams WHERE exam_id=?1",
+            params![id],
+            |r| r.get::<_, String>(0),
+        )
         .optional()
         .map_err(internal_err)?
     {
         return Ok(exam_id);
     }
-    Err(AppError::new(StatusCode::NOT_FOUND, "not_found", "Exam not found."))
+    Err(AppError::new(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "Exam not found.",
+    ))
 }
 
 fn load_exam_draft(conn: &rusqlite::Connection, exam_id: &str) -> Result<ExamDraftV1, AppError> {
     let draft_json: String = conn
-        .query_row("SELECT draft_json FROM exams WHERE exam_id=?1", params![exam_id], |r| r.get(0))
+        .query_row(
+            "SELECT draft_json FROM exams WHERE exam_id=?1",
+            params![exam_id],
+            |r| r.get(0),
+        )
         .map_err(internal_err)?;
-    let draft: ExamDraftV1 = serde_json::from_str(&draft_json)
-        .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_draft_json", "Draft JSON is invalid."))?;
+    let draft: ExamDraftV1 = serde_json::from_str(&draft_json).map_err(|_| {
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_draft_json",
+            "Draft JSON is invalid.",
+        )
+    })?;
     Ok(draft)
 }
 
@@ -741,12 +1072,23 @@ fn to_admin_draft(d: &ExamDraftV1) -> AdminDraftV1 {
         let mut choices: Vec<AdminDraftChoiceV1> = Vec::new();
         for ch in q.choices.iter() {
             let id = format!("c_{}", Uuid::new_v4().simple());
-            choices.push(AdminDraftChoiceV1 { id, text: ch.text.clone() });
+            choices.push(AdminDraftChoiceV1 {
+                id,
+                text: ch.text.clone(),
+            });
         }
         let correct = match q.qtype.as_str() {
             "SCQ" => {
-                let idx = q.answer.get("scq_index").and_then(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
-                let choice_id = choices.get(idx).map(|c| c.id.clone()).unwrap_or_else(|| choices.get(0).map(|c| c.id.clone()).unwrap_or_default());
+                let idx = q
+                    .answer
+                    .get("scq_index")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0)
+                    .max(0) as usize;
+                let choice_id = choices
+                    .get(idx)
+                    .map(|c| c.id.clone())
+                    .unwrap_or_else(|| choices.get(0).map(|c| c.id.clone()).unwrap_or_default());
                 AdminDraftCorrectV1::SCQ { choice_id }
             }
             "MCQ" => {
@@ -762,15 +1104,23 @@ fn to_admin_draft(d: &ExamDraftV1) -> AdminDraftV1 {
                     }
                 }
                 if ids.is_empty() {
-                    if let Some(ch) = choices.get(0) { ids.push(ch.id.clone()); }
+                    if let Some(ch) = choices.get(0) {
+                        ids.push(ch.id.clone());
+                    }
                 }
                 AdminDraftCorrectV1::MCQ { choice_ids: ids }
             }
             "TF" => {
-                let v = q.answer.get("tf_value").and_then(|v| v.as_bool()).unwrap_or(true);
+                let v = q
+                    .answer
+                    .get("tf_value")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
                 AdminDraftCorrectV1::TF { value: v }
             }
-            _ => AdminDraftCorrectV1::SCQ { choice_id: choices.get(0).map(|c| c.id.clone()).unwrap_or_default() },
+            _ => AdminDraftCorrectV1::SCQ {
+                choice_id: choices.get(0).map(|c| c.id.clone()).unwrap_or_default(),
+            },
         };
         items.push(AdminDraftItemV1 {
             qtype: q.qtype.clone(),
@@ -798,61 +1148,121 @@ fn validate_admin_draft(d: &AdminDraftV1) -> Vec<ValidationIssue> {
     let mut issues: Vec<ValidationIssue> = Vec::new();
     let title = d.title.trim();
     if title.is_empty() {
-        issues.push(ValidationIssue{path:"title".to_string(), code:"empty".to_string(), message:"Le titre est requis.".to_string()});
+        issues.push(ValidationIssue {
+            path: "title".to_string(),
+            code: "empty".to_string(),
+            message: "Le titre est requis.".to_string(),
+        });
     }
     if d.title.len() > 200 {
-        issues.push(ValidationIssue{path:"title".to_string(), code:"too_long".to_string(), message:"Titre trop long (max 200).".to_string()});
+        issues.push(ValidationIssue {
+            path: "title".to_string(),
+            code: "too_long".to_string(),
+            message: "Titre trop long (max 200).".to_string(),
+        });
     }
-    if d.duration_ms <= 0 || d.duration_ms > 24*60*60*1000 {
-        issues.push(ValidationIssue{path:"duration_ms".to_string(), code:"invalid".to_string(), message:"Durée invalide.".to_string()});
+    if d.duration_ms <= 0 || d.duration_ms > 24 * 60 * 60 * 1000 {
+        issues.push(ValidationIssue {
+            path: "duration_ms".to_string(),
+            code: "invalid".to_string(),
+            message: "Durée invalide.".to_string(),
+        });
     }
     if d.items.is_empty() {
-        issues.push(ValidationIssue{path:"items".to_string(), code:"empty".to_string(), message:"Au moins une question est requise.".to_string()});
+        issues.push(ValidationIssue {
+            path: "items".to_string(),
+            code: "empty".to_string(),
+            message: "Au moins une question est requise.".to_string(),
+        });
         return issues;
     }
     if d.items.len() > 5000 {
-        issues.push(ValidationIssue{path:"items".to_string(), code:"too_many".to_string(), message:"Trop de questions (max 5000).".to_string()});
+        issues.push(ValidationIssue {
+            path: "items".to_string(),
+            code: "too_many".to_string(),
+            message: "Trop de questions (max 5000).".to_string(),
+        });
     }
 
     for (qi, it) in d.items.iter().enumerate() {
         let base = format!("items[{}]", qi);
         let qt = it.qtype.as_str();
         if qt != "SCQ" && qt != "MCQ" && qt != "TF" {
-            issues.push(ValidationIssue{path:format!("{}.qtype", base), code:"invalid".to_string(), message:"Type invalide (SCQ/MCQ/TF).".to_string()});
+            issues.push(ValidationIssue {
+                path: format!("{}.qtype", base),
+                code: "invalid".to_string(),
+                message: "Type invalide (SCQ/MCQ/TF).".to_string(),
+            });
         }
         if it.stem.trim().is_empty() {
-            issues.push(ValidationIssue{path:format!("{}.stem", base), code:"empty".to_string(), message:"Énoncé requis.".to_string()});
+            issues.push(ValidationIssue {
+                path: format!("{}.stem", base),
+                code: "empty".to_string(),
+                message: "Énoncé requis.".to_string(),
+            });
         }
         if it.stem.len() > 32000 {
-            issues.push(ValidationIssue{path:format!("{}.stem", base), code:"too_long".to_string(), message:"Énoncé trop long (max 32000).".to_string()});
+            issues.push(ValidationIssue {
+                path: format!("{}.stem", base),
+                code: "too_long".to_string(),
+                message: "Énoncé trop long (max 32000).".to_string(),
+            });
         }
         if let Some(expl) = it.explanation.as_deref() {
             if expl.len() > 8000 {
-                issues.push(ValidationIssue{path:format!("{}.explanation", base), code:"too_long".to_string(), message:"Explication trop longue (max 8000).".to_string()});
+                issues.push(ValidationIssue {
+                    path: format!("{}.explanation", base),
+                    code: "too_long".to_string(),
+                    message: "Explication trop longue (max 8000).".to_string(),
+                });
             }
         }
 
         if qt == "SCQ" || qt == "MCQ" || qt == "TF" {
             if it.choices.len() < 2 || it.choices.len() > 12 {
-                issues.push(ValidationIssue{path:format!("{}.choices", base), code:"invalid_len".to_string(), message:"Nombre de choix invalide (2..12).".to_string()});
+                issues.push(ValidationIssue {
+                    path: format!("{}.choices", base),
+                    code: "invalid_len".to_string(),
+                    message: "Nombre de choix invalide (2..12).".to_string(),
+                });
             }
             if qt == "TF" && it.choices.len() != 2 {
-                issues.push(ValidationIssue{path:format!("{}.choices", base), code:"invalid_len".to_string(), message:"TF requiert exactement 2 choix.".to_string()});
+                issues.push(ValidationIssue {
+                    path: format!("{}.choices", base),
+                    code: "invalid_len".to_string(),
+                    message: "TF requiert exactement 2 choix.".to_string(),
+                });
             }
             use std::collections::HashSet;
             let mut seen: HashSet<&str> = HashSet::new();
             for (ci, ch) in it.choices.iter().enumerate() {
                 if ch.id.trim().is_empty() {
-                    issues.push(ValidationIssue{path:format!("{}.choices[{}].id", base, ci), code:"empty".to_string(), message:"id requis.".to_string()});
+                    issues.push(ValidationIssue {
+                        path: format!("{}.choices[{}].id", base, ci),
+                        code: "empty".to_string(),
+                        message: "id requis.".to_string(),
+                    });
                 }
                 if !seen.insert(ch.id.as_str()) {
-                    issues.push(ValidationIssue{path:format!("{}.choices[{}].id", base, ci), code:"duplicate".to_string(), message:"id dupliqué.".to_string()});
+                    issues.push(ValidationIssue {
+                        path: format!("{}.choices[{}].id", base, ci),
+                        code: "duplicate".to_string(),
+                        message: "id dupliqué.".to_string(),
+                    });
                 }
                 if ch.text.trim().is_empty() {
-                    issues.push(ValidationIssue{path:format!("{}.choices[{}].text", base, ci), code:"empty".to_string(), message:"Texte de choix requis.".to_string()});
+                    issues.push(ValidationIssue {
+                        path: format!("{}.choices[{}].text", base, ci),
+                        code: "empty".to_string(),
+                        message: "Texte de choix requis.".to_string(),
+                    });
                 }
                 if ch.text.len() > 8000 {
-                    issues.push(ValidationIssue{path:format!("{}.choices[{}].text", base, ci), code:"too_long".to_string(), message:"Texte de choix trop long (max 8000).".to_string()});
+                    issues.push(ValidationIssue {
+                        path: format!("{}.choices[{}].text", base, ci),
+                        code: "too_long".to_string(),
+                        message: "Texte de choix trop long (max 8000).".to_string(),
+                    });
                 }
             }
             let ids: Vec<&str> = it.choices.iter().map(|c| c.id.as_str()).collect();
@@ -862,32 +1272,60 @@ fn validate_admin_draft(d: &AdminDraftV1) -> Vec<ValidationIssue> {
                 AdminDraftCorrectV1::SCQ { choice_id } => {
                     if qt != "SCQ" {
                         // allow but report
-                        issues.push(ValidationIssue{path:format!("{}.correct", base), code:"mismatch".to_string(), message:"Correct SCQ mais qtype != SCQ.".to_string()});
+                        issues.push(ValidationIssue {
+                            path: format!("{}.correct", base),
+                            code: "mismatch".to_string(),
+                            message: "Correct SCQ mais qtype != SCQ.".to_string(),
+                        });
                     }
                     if !id_set.contains(choice_id.as_str()) {
-                        issues.push(ValidationIssue{path:format!("{}.correct.choice_id", base), code:"unknown".to_string(), message:"choice_id introuvable.".to_string()});
+                        issues.push(ValidationIssue {
+                            path: format!("{}.correct.choice_id", base),
+                            code: "unknown".to_string(),
+                            message: "choice_id introuvable.".to_string(),
+                        });
                     }
                 }
                 AdminDraftCorrectV1::MCQ { choice_ids } => {
                     if qt != "MCQ" {
-                        issues.push(ValidationIssue{path:format!("{}.correct", base), code:"mismatch".to_string(), message:"Correct MCQ mais qtype != MCQ.".to_string()});
+                        issues.push(ValidationIssue {
+                            path: format!("{}.correct", base),
+                            code: "mismatch".to_string(),
+                            message: "Correct MCQ mais qtype != MCQ.".to_string(),
+                        });
                     }
                     if choice_ids.is_empty() {
-                        issues.push(ValidationIssue{path:format!("{}.correct.choice_ids", base), code:"empty".to_string(), message:"Au moins un choix correct requis.".to_string()});
+                        issues.push(ValidationIssue {
+                            path: format!("{}.correct.choice_ids", base),
+                            code: "empty".to_string(),
+                            message: "Au moins un choix correct requis.".to_string(),
+                        });
                     }
                     let mut seen2: HashSet<&str> = HashSet::new();
                     for (k, cid) in choice_ids.iter().enumerate() {
                         if !seen2.insert(cid.as_str()) {
-                            issues.push(ValidationIssue{path:format!("{}.correct.choice_ids[{}]", base, k), code:"duplicate".to_string(), message:"choice_id dupliqué.".to_string()});
+                            issues.push(ValidationIssue {
+                                path: format!("{}.correct.choice_ids[{}]", base, k),
+                                code: "duplicate".to_string(),
+                                message: "choice_id dupliqué.".to_string(),
+                            });
                         }
                         if !id_set.contains(cid.as_str()) {
-                            issues.push(ValidationIssue{path:format!("{}.correct.choice_ids[{}]", base, k), code:"unknown".to_string(), message:"choice_id introuvable.".to_string()});
+                            issues.push(ValidationIssue {
+                                path: format!("{}.correct.choice_ids[{}]", base, k),
+                                code: "unknown".to_string(),
+                                message: "choice_id introuvable.".to_string(),
+                            });
                         }
                     }
                 }
                 AdminDraftCorrectV1::TF { value: _ } => {
                     if qt != "TF" {
-                        issues.push(ValidationIssue{path:format!("{}.correct", base), code:"mismatch".to_string(), message:"Correct TF mais qtype != TF.".to_string()});
+                        issues.push(ValidationIssue {
+                            path: format!("{}.correct", base),
+                            code: "mismatch".to_string(),
+                            message: "Correct TF mais qtype != TF.".to_string(),
+                        });
                     }
                 }
             }
@@ -895,7 +1333,11 @@ fn validate_admin_draft(d: &AdminDraftV1) -> Vec<ValidationIssue> {
 
         if let Some(w) = it.weight_milli {
             if !(1000..=100000).contains(&w) {
-                issues.push(ValidationIssue{path:format!("{}.weight_milli", base), code:"invalid".to_string(), message:"weight_milli invalide (1000..100000).".to_string()});
+                issues.push(ValidationIssue {
+                    path: format!("{}.weight_milli", base),
+                    code: "invalid".to_string(),
+                    message: "weight_milli invalide (1000..100000).".to_string(),
+                });
             }
         }
     }
@@ -908,12 +1350,18 @@ fn admin_to_internal(d: &AdminDraftV1) -> Result<ExamDraftV1, AppError> {
     for it in d.items.iter() {
         let mut choices: Vec<crate::models::ExamDraftChoiceV1> = Vec::new();
         for ch in it.choices.iter() {
-            choices.push(crate::models::ExamDraftChoiceV1 { text: ch.text.clone() });
+            choices.push(crate::models::ExamDraftChoiceV1 {
+                text: ch.text.clone(),
+            });
         }
 
         let answer = match &it.correct {
             AdminDraftCorrectV1::SCQ { choice_id } => {
-                let idx = it.choices.iter().position(|c| c.id == *choice_id).unwrap_or(0) as i64;
+                let idx = it
+                    .choices
+                    .iter()
+                    .position(|c| c.id == *choice_id)
+                    .unwrap_or(0) as i64;
                 json!({"scq_index": idx})
             }
             AdminDraftCorrectV1::MCQ { choice_ids } => {
@@ -976,8 +1424,10 @@ pub async fn post_exam_draft(
 
     let errors = validate_admin_draft(&body);
     if !errors.is_empty() {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_draft", "Draft invalide.")
-            .with_details(json!({"errors": errors})));
+        return Err(
+            AppError::new(StatusCode::BAD_REQUEST, "invalid_draft", "Draft invalide.")
+                .with_details(json!({"errors": errors})),
+        );
     }
     let internal = admin_to_internal(&body)?;
     // Reuse legacy validator to ensure publish compatibility.
@@ -998,8 +1448,18 @@ pub async fn post_exam_draft(
     )
     .map_err(internal_err)?;
 
-    audit(&conn, Some(&ctx), "exam.draft_saved", Some("exam"), Some(&exam_id), &json!({}).to_string())?;
-    Ok(Json(SimpleOk { ok: true, state: "OK".to_string() }))
+    audit(
+        &conn,
+        Some(&ctx),
+        "exam.draft_saved",
+        Some("exam"),
+        Some(&exam_id),
+        &json!({}).to_string(),
+    )?;
+    Ok(Json(SimpleOk {
+        ok: true,
+        state: "OK".to_string(),
+    }))
 }
 
 pub async fn post_validate_exam_draft(
@@ -1012,7 +1472,10 @@ pub async fn post_validate_exam_draft(
     let draft = load_exam_draft(&conn, &exam_id)?;
     let admin = to_admin_draft(&draft);
     let errors = validate_admin_draft(&admin);
-    Ok(Json(DraftValidateResponse { ok: errors.is_empty(), errors }))
+    Ok(Json(DraftValidateResponse {
+        ok: errors.is_empty(),
+        errors,
+    }))
 }
 
 // CSV Export/Import Support
@@ -1025,7 +1488,7 @@ pub struct ExportParams {
 /// Convert AdminDraftV1 to CSV format
 fn export_to_csv(draft: &AdminDraftV1) -> Result<String, AppError> {
     let mut wtr = csv::Writer::from_writer(vec![]);
-    
+
     // Write header
     wtr.write_record(&[
         "question_id",
@@ -1041,18 +1504,24 @@ fn export_to_csv(draft: &AdminDraftV1) -> Result<String, AppError> {
         "tags",
         "weight_milli",
     ])
-    .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_write_error", &format!("CSV write error: {}", e)))?;
-    
+    .map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "csv_write_error",
+            &format!("CSV write error: {}", e),
+        )
+    })?;
+
     // Write each question
     for (idx, item) in draft.items.iter().enumerate() {
         let question_id = format!("q{}", idx + 1);
-        
+
         // Pad choices to 5 elements
         let mut choices = vec!["".to_string(); 5];
         for (i, choice) in item.choices.iter().enumerate().take(5) {
             choices[i] = choice.text.clone();
         }
-        
+
         // Format correct answer
         let correct_answer = match &item.correct {
             AdminDraftCorrectV1::SCQ { choice_id } => {
@@ -1065,7 +1534,8 @@ fn export_to_csv(draft: &AdminDraftV1) -> Result<String, AppError> {
                         3 => "D",
                         4 => "E",
                         _ => "A",
-                    }.to_string()
+                    }
+                    .to_string()
                 } else {
                     "A".to_string()
                 }
@@ -1087,15 +1557,13 @@ fn export_to_csv(draft: &AdminDraftV1) -> Result<String, AppError> {
                 }
                 letters.join(",")
             }
-            AdminDraftCorrectV1::TF { value } => {
-                if *value { "TRUE" } else { "FALSE" }.to_string()
-            }
+            AdminDraftCorrectV1::TF { value } => if *value { "TRUE" } else { "FALSE" }.to_string(),
         };
-        
+
         let explanation = item.explanation.as_deref().unwrap_or("");
         let tags = item.tags.join(";");
         let weight_milli = item.weight_milli.unwrap_or(1000).to_string();
-        
+
         wtr.write_record(&[
             &question_id,
             &item.qtype,
@@ -1110,13 +1578,29 @@ fn export_to_csv(draft: &AdminDraftV1) -> Result<String, AppError> {
             &tags,
             &weight_milli,
         ])
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_write_error", &format!("CSV write error: {}", e)))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "csv_write_error",
+                &format!("CSV write error: {}", e),
+            )
+        })?;
     }
-    
-    let csv_bytes = wtr.into_inner()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_write_error", &format!("CSV write error: {}", e)))?;
-    String::from_utf8(csv_bytes)
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "csv_encode_error", &format!("CSV encoding error: {}", e)))
+
+    let csv_bytes = wtr.into_inner().map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "csv_write_error",
+            &format!("CSV write error: {}", e),
+        )
+    })?;
+    String::from_utf8(csv_bytes).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "csv_encode_error",
+            &format!("CSV encoding error: {}", e),
+        )
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -1127,21 +1611,23 @@ pub struct ImportError {
 }
 
 /// Parse CSV to AdminDraftV1
-fn parse_csv_to_draft(data: &str, title: String, duration_ms: i64) -> Result<AdminDraftV1, Vec<ImportError>> {
+fn parse_csv_to_draft(
+    data: &str,
+    title: String,
+    duration_ms: i64,
+) -> Result<AdminDraftV1, Vec<ImportError>> {
     let mut rdr = csv::Reader::from_reader(data.as_bytes());
     let mut items = Vec::new();
     let mut errors = Vec::new();
-    
+
     for (i, result) in rdr.records().enumerate() {
         let line = i + 2; // +1 for header, +1 for 1-indexed
-        
+
         match result {
-            Ok(record) => {
-                match parse_question_record(&record, line) {
-                    Ok(item) => items.push(item),
-                    Err(e) => errors.push(e),
-                }
-            }
+            Ok(record) => match parse_question_record(&record, line) {
+                Ok(item) => items.push(item),
+                Err(e) => errors.push(e),
+            },
             Err(e) => {
                 errors.push(ImportError {
                     line,
@@ -1151,11 +1637,11 @@ fn parse_csv_to_draft(data: &str, title: String, duration_ms: i64) -> Result<Adm
             }
         }
     }
-    
+
     if !errors.is_empty() {
         return Err(errors);
     }
-    
+
     Ok(AdminDraftV1 {
         title,
         duration_ms,
@@ -1167,9 +1653,13 @@ fn parse_csv_to_draft(data: &str, title: String, duration_ms: i64) -> Result<Adm
     })
 }
 
-fn parse_question_record(record: &csv::StringRecord, line: usize) -> Result<AdminDraftItemV1, ImportError> {
+fn parse_question_record(
+    record: &csv::StringRecord,
+    line: usize,
+) -> Result<AdminDraftItemV1, ImportError> {
     let get_field = |idx: usize, field_name: &str| -> Result<String, ImportError> {
-        record.get(idx)
+        record
+            .get(idx)
             .map(|s| s.to_string())
             .ok_or_else(|| ImportError {
                 line,
@@ -1177,12 +1667,12 @@ fn parse_question_record(record: &csv::StringRecord, line: usize) -> Result<Admi
                 message: format!("Missing field: {}", field_name),
             })
     };
-    
+
     // Parse fields
     let _question_id = get_field(0, "question_id")?;
     let qtype = get_field(1, "qtype")?;
     let stem = get_field(2, "stem")?;
-    
+
     // Validate qtype
     if !["SCQ", "MCQ", "TF"].contains(&qtype.as_str()) {
         return Err(ImportError {
@@ -1191,7 +1681,7 @@ fn parse_question_record(record: &csv::StringRecord, line: usize) -> Result<Admi
             message: format!("Invalid qtype: {}. Must be SCQ, MCQ, or TF.", qtype),
         });
     }
-    
+
     // Parse choices (indices 3-7: choice_a to choice_e)
     let mut choices = Vec::new();
     let choice_letters = ["a", "b", "c", "d", "e"];
@@ -1206,30 +1696,38 @@ fn parse_question_record(record: &csv::StringRecord, line: usize) -> Result<Admi
             }
         }
     }
-    
+
     // Parse correct answer
     let correct_answer_str = get_field(8, "correct_answer")?;
     let correct = parse_correct_answer(&correct_answer_str, &qtype, &choices, line)?;
-    
+
     // Parse explanation
     let explanation = record.get(9).and_then(|s| {
         let s = s.trim();
-        if s.is_empty() { None } else { Some(s.to_string()) }
+        if s.is_empty() {
+            None
+        } else {
+            Some(s.to_string())
+        }
     });
-    
+
     // Parse tags
-    let tags: Vec<String> = record.get(10)
-        .map(|s| s.split(';')
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty())
-            .collect())
+    let tags: Vec<String> = record
+        .get(10)
+        .map(|s| {
+            s.split(';')
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
-    
+
     // Parse weight_milli
-    let weight_milli = record.get(11)
+    let weight_milli = record
+        .get(11)
         .and_then(|s| s.trim().parse::<i64>().ok())
         .or(Some(1000));
-    
+
     Ok(AdminDraftItemV1 {
         qtype,
         stem,
@@ -1241,9 +1739,14 @@ fn parse_question_record(record: &csv::StringRecord, line: usize) -> Result<Admi
     })
 }
 
-fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoiceV1], line: usize) -> Result<AdminDraftCorrectV1, ImportError> {
+fn parse_correct_answer(
+    answer_str: &str,
+    qtype: &str,
+    choices: &[AdminDraftChoiceV1],
+    line: usize,
+) -> Result<AdminDraftCorrectV1, ImportError> {
     let answer_str = answer_str.trim().to_uppercase();
-    
+
     match qtype {
         "SCQ" => {
             // Single letter like "A", "B", etc.
@@ -1251,23 +1754,28 @@ fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoi
                 return Err(ImportError {
                     line,
                     field: "correct_answer".to_string(),
-                    message: format!("SCQ answer must be a single letter (A-E), got: {}", answer_str),
+                    message: format!(
+                        "SCQ answer must be a single letter (A-E), got: {}",
+                        answer_str
+                    ),
                 });
             }
-            
+
             let choice_idx = match answer_str.chars().next().unwrap() {
                 'A' => 0,
                 'B' => 1,
                 'C' => 2,
                 'D' => 3,
                 'E' => 4,
-                _ => return Err(ImportError {
-                    line,
-                    field: "correct_answer".to_string(),
-                    message: format!("Invalid SCQ answer: {}. Must be A-E.", answer_str),
-                }),
+                _ => {
+                    return Err(ImportError {
+                        line,
+                        field: "correct_answer".to_string(),
+                        message: format!("Invalid SCQ answer: {}. Must be A-E.", answer_str),
+                    })
+                }
             };
-            
+
             if choice_idx >= choices.len() {
                 return Err(ImportError {
                     line,
@@ -1275,7 +1783,7 @@ fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoi
                     message: format!("SCQ answer {} references non-existent choice.", answer_str),
                 });
             }
-            
+
             Ok(AdminDraftCorrectV1::SCQ {
                 choice_id: choices[choice_idx].id.clone(),
             })
@@ -1284,12 +1792,12 @@ fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoi
             // Multiple letters like "A,C,E"
             let letters: Vec<&str> = answer_str.split(',').map(|s| s.trim()).collect();
             let mut choice_ids = Vec::new();
-            
+
             for letter in letters {
                 if letter.is_empty() {
                     continue;
                 }
-                
+
                 if letter.len() != 1 {
                     return Err(ImportError {
                         line,
@@ -1297,20 +1805,22 @@ fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoi
                         message: format!("MCQ answer contains invalid letter: {}", letter),
                     });
                 }
-                
+
                 let choice_idx = match letter.chars().next().unwrap() {
                     'A' => 0,
                     'B' => 1,
                     'C' => 2,
                     'D' => 3,
                     'E' => 4,
-                    _ => return Err(ImportError {
-                        line,
-                        field: "correct_answer".to_string(),
-                        message: format!("Invalid MCQ answer letter: {}. Must be A-E.", letter),
-                    }),
+                    _ => {
+                        return Err(ImportError {
+                            line,
+                            field: "correct_answer".to_string(),
+                            message: format!("Invalid MCQ answer letter: {}. Must be A-E.", letter),
+                        })
+                    }
                 };
-                
+
                 if choice_idx >= choices.len() {
                     return Err(ImportError {
                         line,
@@ -1318,10 +1828,10 @@ fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoi
                         message: format!("MCQ answer {} references non-existent choice.", letter),
                     });
                 }
-                
+
                 choice_ids.push(choices[choice_idx].id.clone());
             }
-            
+
             if choice_ids.is_empty() {
                 return Err(ImportError {
                     line,
@@ -1329,7 +1839,7 @@ fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoi
                     message: "MCQ answer cannot be empty.".to_string(),
                 });
             }
-            
+
             Ok(AdminDraftCorrectV1::MCQ { choice_ids })
         }
         "TF" => {
@@ -1337,13 +1847,15 @@ fn parse_correct_answer(answer_str: &str, qtype: &str, choices: &[AdminDraftChoi
             let value = match answer_str.as_str() {
                 "TRUE" | "T" | "1" => true,
                 "FALSE" | "F" | "0" => false,
-                _ => return Err(ImportError {
-                    line,
-                    field: "correct_answer".to_string(),
-                    message: format!("TF answer must be TRUE or FALSE, got: {}", answer_str),
-                }),
+                _ => {
+                    return Err(ImportError {
+                        line,
+                        field: "correct_answer".to_string(),
+                        message: format!("TF answer must be TRUE or FALSE, got: {}", answer_str),
+                    })
+                }
             };
-            
+
             Ok(AdminDraftCorrectV1::TF { value })
         }
         _ => Err(ImportError {
@@ -1369,9 +1881,16 @@ pub async fn get_export_exam_draft(
     let body = serde_json::to_string_pretty(&payload).map_err(internal_err)?;
 
     let mut resp = Response::new(boxed(Body::from(body)));
-    resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json; charset=utf-8"));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json; charset=utf-8"),
+    );
     let cd = format!("attachment; filename=\"{}_draft.json\"", exam_id);
-    resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_str(&cd).unwrap_or(header::HeaderValue::from_static("attachment")));
+    resp.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        header::HeaderValue::from_str(&cd)
+            .unwrap_or(header::HeaderValue::from_static("attachment")),
+    );
     Ok(resp)
 }
 
@@ -1386,16 +1905,23 @@ pub async fn export_qcm(
     let exam_id = resolve_exam_id(&conn, &exam_version_id)?;
     let draft = load_exam_draft(&conn, &exam_id)?;
     let admin_draft = to_admin_draft(&draft);
-    
+
     let format = params.format.as_deref().unwrap_or("json");
-    
+
     match format {
         "csv" => {
             let csv_content = export_to_csv(&admin_draft)?;
             let mut resp = Response::new(boxed(Body::from(csv_content)));
-            resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("text/csv; charset=utf-8"));
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("text/csv; charset=utf-8"),
+            );
             let cd = format!("attachment; filename=\"{}_draft.csv\"", exam_id);
-            resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_str(&cd).unwrap_or(header::HeaderValue::from_static("attachment")));
+            resp.headers_mut().insert(
+                header::CONTENT_DISPOSITION,
+                header::HeaderValue::from_str(&cd)
+                    .unwrap_or(header::HeaderValue::from_static("attachment")),
+            );
             Ok(resp)
         }
         "json" | _ => {
@@ -1405,9 +1931,16 @@ pub async fn export_qcm(
             };
             let body = serde_json::to_string_pretty(&payload).map_err(internal_err)?;
             let mut resp = Response::new(boxed(Body::from(body)));
-            resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/json; charset=utf-8"));
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("application/json; charset=utf-8"),
+            );
             let cd = format!("attachment; filename=\"{}_draft.json\"", exam_id);
-            resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_str(&cd).unwrap_or(header::HeaderValue::from_static("attachment")));
+            resp.headers_mut().insert(
+                header::CONTENT_DISPOSITION,
+                header::HeaderValue::from_str(&cd)
+                    .unwrap_or(header::HeaderValue::from_static("attachment")),
+            );
             Ok(resp)
         }
     }
@@ -1433,21 +1966,35 @@ pub async fn post_import_draft(
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let txt = body.json.trim();
     if txt.is_empty() || txt.len() > 5_000_000 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON vide ou trop gros."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_json",
+            "JSON vide ou trop gros.",
+        ));
     }
 
     // Accept either wrapper {format,draft} or the bare draft object.
-    let parsed: Value = serde_json::from_str(txt).map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON invalide."))?;
-    let draft_obj: AdminDraftV1 = if parsed.get("format").and_then(|v| v.as_str()) == Some("qcm-exam-draft-v1") && parsed.get("draft").is_some() {
-        serde_json::from_value(parsed.get("draft").cloned().unwrap()).map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide."))?
+    let parsed: Value = serde_json::from_str(txt)
+        .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON invalide."))?;
+    let draft_obj: AdminDraftV1 = if parsed.get("format").and_then(|v| v.as_str())
+        == Some("qcm-exam-draft-v1")
+        && parsed.get("draft").is_some()
+    {
+        serde_json::from_value(parsed.get("draft").cloned().unwrap()).map_err(|_| {
+            AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide.")
+        })?
     } else {
-        serde_json::from_value(parsed).map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide."))?
+        serde_json::from_value(parsed).map_err(|_| {
+            AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide.")
+        })?
     };
 
     let errors = validate_admin_draft(&draft_obj);
     if !errors.is_empty() {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_draft", "Draft invalide.")
-            .with_details(json!({"errors": errors})));
+        return Err(
+            AppError::new(StatusCode::BAD_REQUEST, "invalid_draft", "Draft invalide.")
+                .with_details(json!({"errors": errors})),
+        );
     }
     let internal = admin_to_internal(&draft_obj)?;
     validate_draft(&internal)?;
@@ -1468,8 +2015,18 @@ pub async fn post_import_draft(
         ],
     )
     .map_err(internal_err)?;
-    audit(&conn, Some(&ctx), "exam.draft_imported", Some("exam"), Some(&exam_id), &json!({}).to_string())?;
-    Ok(Json(ImportDraftResponse { exam_version_id: exam_id.clone(), exam_id }))
+    audit(
+        &conn,
+        Some(&ctx),
+        "exam.draft_imported",
+        Some("exam"),
+        Some(&exam_id),
+        &json!({}).to_string(),
+    )?;
+    Ok(Json(ImportDraftResponse {
+        exam_version_id: exam_id.clone(),
+        exam_id,
+    }))
 }
 
 // New import endpoint supporting CSV and JSON
@@ -1481,8 +2038,8 @@ pub struct ImportQcmRequest {
     pub duration_ms: i64,
     #[serde(default)]
     pub mode: Option<String>,
-    pub format: String,  // "csv" or "json"
-    pub data: String,    // Content CSV or JSON
+    pub format: String, // "csv" or "json"
+    pub data: String,   // Content CSV or JSON
 }
 
 #[derive(Debug, Serialize)]
@@ -1500,45 +2057,56 @@ pub async fn post_import_qcm(
     Json(body): Json<ImportQcmRequest>,
 ) -> Result<Json<ImportQcmResponse>, AppError> {
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    
+
     // Parse based on format
     let draft_obj = match body.format.as_str() {
-        "csv" => {
-            match parse_csv_to_draft(&body.data, body.title.clone(), body.duration_ms) {
-                Ok(draft) => draft,
-                Err(errors) => {
-                    return Ok(Json(ImportQcmResponse {
-                        success: false,
-                        exam_version_id: None,
-                        questions_imported: 0,
-                        errors,
-                    }));
-                }
+        "csv" => match parse_csv_to_draft(&body.data, body.title.clone(), body.duration_ms) {
+            Ok(draft) => draft,
+            Err(errors) => {
+                return Ok(Json(ImportQcmResponse {
+                    success: false,
+                    exam_version_id: None,
+                    questions_imported: 0,
+                    errors,
+                }));
             }
-        }
+        },
         "json" => {
             let txt = body.data.trim();
             if txt.is_empty() || txt.len() > 5_000_000 {
-                return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON vide ou trop gros."));
+                return Err(AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_json",
+                    "JSON vide ou trop gros.",
+                ));
             }
-            
+
             // Accept either wrapper {format,draft} or the bare draft object.
-            let parsed: Value = serde_json::from_str(txt)
-                .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON invalide."))?;
-            
-            if parsed.get("format").and_then(|v| v.as_str()) == Some("qcm-exam-draft-v1") && parsed.get("draft").is_some() {
-                serde_json::from_value(parsed.get("draft").cloned().unwrap())
-                    .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide."))?
+            let parsed: Value = serde_json::from_str(txt).map_err(|_| {
+                AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "JSON invalide.")
+            })?;
+
+            if parsed.get("format").and_then(|v| v.as_str()) == Some("qcm-exam-draft-v1")
+                && parsed.get("draft").is_some()
+            {
+                serde_json::from_value(parsed.get("draft").cloned().unwrap()).map_err(|_| {
+                    AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide.")
+                })?
             } else {
-                serde_json::from_value(parsed)
-                    .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide."))?
+                serde_json::from_value(parsed).map_err(|_| {
+                    AppError::new(StatusCode::BAD_REQUEST, "invalid_json", "Draft invalide.")
+                })?
             }
         }
         _ => {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_format", "Format doit être 'csv' ou 'json'."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_format",
+                "Format doit être 'csv' ou 'json'.",
+            ));
         }
     };
-    
+
     // Validate
     let validation_errors = validate_admin_draft(&draft_obj);
     if !validation_errors.is_empty() {
@@ -1557,15 +2125,15 @@ pub async fn post_import_qcm(
             errors: import_errors,
         }));
     }
-    
+
     let internal = admin_to_internal(&draft_obj)?;
     validate_draft(&internal)?;
-    
+
     let questions_count = internal.questions.len();
     let exam_id = format!("exam_{}", Uuid::new_v4());
     let now = now_ms();
     let draft_json = serde_json::to_string(&internal).map_err(internal_err)?;
-    
+
     conn.execute(
         "INSERT INTO exams(exam_id, title, duration_ms, question_order_random, draft_json, created_at_ms, updated_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![
@@ -1579,9 +2147,16 @@ pub async fn post_import_qcm(
         ],
     )
     .map_err(internal_err)?;
-    
-    audit(&conn, Some(&ctx), "exam.qcm_imported", Some("exam"), Some(&exam_id), &json!({"format": body.format, "questions": questions_count}).to_string())?;
-    
+
+    audit(
+        &conn,
+        Some(&ctx),
+        "exam.qcm_imported",
+        Some("exam"),
+        Some(&exam_id),
+        &json!({"format": body.format, "questions": questions_count}).to_string(),
+    )?;
+
     Ok(Json(ImportQcmResponse {
         success: true,
         exam_version_id: Some(exam_id),
@@ -1594,13 +2169,25 @@ pub async fn post_import_qcm(
 
 fn validate_draft(d: &ExamDraftV1) -> Result<(), AppError> {
     if d.schema != "exam_draft_v1" {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_schema", "Invalid schema."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_schema",
+            "Invalid schema.",
+        ));
     }
     if d.title.trim().is_empty() || d.title.len() > 200 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_title", "Invalid title."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_title",
+            "Invalid title.",
+        ));
     }
     if d.questions.is_empty() || d.questions.len() > 5000 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_questions", "Invalid questions count."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_questions",
+            "Invalid questions count.",
+        ));
     }
     for q in d.questions.iter() {
         validate_question(q)?;
@@ -1611,30 +2198,53 @@ fn validate_draft(d: &ExamDraftV1) -> Result<(), AppError> {
 fn validate_question(q: &ExamDraftQuestionV1) -> Result<(), AppError> {
     let qt = q.qtype.as_str();
     if qt != "SCQ" && qt != "MCQ" && qt != "TF" {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_type", "Invalid question type."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_type",
+            "Invalid question type.",
+        ));
     }
     if q.stem.trim().is_empty() || q.stem.len() > 32000 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_stem", "Invalid prompt length."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_stem",
+            "Invalid prompt length.",
+        ));
     }
     if let Some(expl) = q.explanation.as_deref() {
         if expl.len() > 8000 {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_explanation", "Explanation too long."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_explanation",
+                "Explanation too long.",
+            ));
         }
     }
     if q.choices.len() < 2 || q.choices.len() > 12 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_choices", "Invalid choices count."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_choices",
+            "Invalid choices count.",
+        ));
     }
     if qt == "TF" && q.choices.len() != 2 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_choices", "TF requires exactly 2 choices."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_choices",
+            "TF requires exactly 2 choices.",
+        ));
     }
     for c in q.choices.iter() {
         if c.text.trim().is_empty() || c.text.len() > 8000 {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_choice", "Invalid choice text."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_choice",
+                "Invalid choice text.",
+            ));
         }
     }
     Ok(())
 }
-
 
 fn audit(
     conn: &rusqlite::Connection,
@@ -1647,10 +2257,17 @@ fn audit(
     let request_id = crate::middleware::request_id::get_current_request_id()
         .unwrap_or_else(|| "req_unknown".to_string());
 
-    let _ = crate::audit::append_event(conn, actor, &request_id, action, entity_type, entity_id, data_json);
+    let _ = crate::audit::append_event(
+        conn,
+        actor,
+        &request_id,
+        action,
+        entity_type,
+        entity_id,
+        data_json,
+    );
     Ok(())
 }
-
 
 // ─────────────────────────────────────────────────────────────
 // Cohorts + provisioning (CDC)
@@ -1721,10 +2338,18 @@ pub async fn post_create_cohort(
 ) -> Result<Json<CreateCohortResponse>, AppError> {
     let name = body.name.trim().to_string();
     if name.is_empty() {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_name", "Cohort name is required."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+            "Cohort name is required.",
+        ));
     }
     if name.len() > 64 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_name", "Cohort name too long (max 64)."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+            "Cohort name too long (max 64).",
+        ));
     }
 
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
@@ -1739,7 +2364,11 @@ pub async fn post_create_cohort(
     if let Err(e) = insert_res {
         // If the name already exists, return 409 (clear).
         let exists: Option<String> = conn
-            .query_row("SELECT cohort_id FROM cohorts WHERE name=?1", params![name], |r| r.get(0))
+            .query_row(
+                "SELECT cohort_id FROM cohorts WHERE name=?1",
+                params![name],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(internal_err)?;
         if exists.is_some() {
@@ -1804,7 +2433,11 @@ pub async fn get_cohort_members(
         .optional()
         .map_err(internal_err)?;
     if exists.is_none() {
-        return Err(AppError::new(StatusCode::NOT_FOUND, "cohort_not_found", "Cohort not found."));
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "cohort_not_found",
+            "Cohort not found.",
+        ));
     }
 
     let mut stmt = conn
@@ -1848,12 +2481,20 @@ pub async fn post_import_csv(
     let mode_create_only = mode == "create_only";
     let mode_upsert = mode == "upsert";
     if !mode_create_only && !mode_upsert {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_mode", "mode must be create_only or upsert."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_mode",
+            "mode must be create_only or upsert.",
+        ));
     }
 
     // Basic size caps to avoid huge payloads.
     if body.csv.len() > 2_000_000 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "csv_too_large", "CSV too large (max 2MB)."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "csv_too_large",
+            "CSV too large (max 2MB).",
+        ));
     }
 
     // Parse + validate first (fail-fast, no partial changes).
@@ -1864,7 +2505,13 @@ pub async fn post_import_csv(
 
     let headers = rdr
         .headers()
-        .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_csv", "CSV parse error (headers)."))?
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_csv",
+                "CSV parse error (headers).",
+            )
+        })?
         .clone();
 
     let h0 = headers.get(0).unwrap_or("").trim().to_lowercase();
@@ -1881,7 +2528,13 @@ pub async fn post_import_csv(
     let mut seen = HashSet::<String>::new();
 
     for rec in rdr.records() {
-        let rec = rec.map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "invalid_csv", "CSV parse error (row)."))?;
+        let rec = rec.map_err(|_| {
+            AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_csv",
+                "CSV parse error (row).",
+            )
+        })?;
         let u0 = rec.get(0).unwrap_or("").trim().to_string();
 
         // skip empty lines
@@ -1891,14 +2544,26 @@ pub async fn post_import_csv(
 
         rows_total += 1;
         if rows_total > 10_000 {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "too_many_rows", "Too many CSV rows (max 10000)."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "too_many_rows",
+                "Too many CSV rows (max 10000).",
+            ));
         }
 
         if u0.is_empty() {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_username", "username is required (non-empty)."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_username",
+                "username is required (non-empty).",
+            ));
         }
         if u0.len() > 64 {
-            return Err(AppError::new(StatusCode::BAD_REQUEST, "invalid_username", "username too long (max 64)."));
+            return Err(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_username",
+                "username too long (max 64).",
+            ));
         }
         if u0.chars().any(|c| c.is_whitespace()) {
             return Err(AppError::new(
@@ -1926,7 +2591,11 @@ pub async fn post_import_csv(
         .optional()
         .map_err(internal_err)?;
     if cohort_exists.is_none() {
-        return Err(AppError::new(StatusCode::NOT_FOUND, "cohort_not_found", "Cohort not found."));
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "cohort_not_found",
+            "Cohort not found.",
+        ));
     }
 
     let now = now_ms();
@@ -1938,7 +2607,11 @@ pub async fn post_import_csv(
 
     for username in usernames {
         let existing: Option<i64> = tx
-            .query_row("SELECT user_id FROM users WHERE username=?1", params![username], |r| r.get(0))
+            .query_row(
+                "SELECT user_id FROM users WHERE username=?1",
+                params![username],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(internal_err)?;
 
@@ -1984,7 +2657,10 @@ pub async fn post_import_csv(
                 )
                 .map_err(internal_err)?;
 
-                created.push(CreatedCredential { username, temp_password });
+                created.push(CreatedCredential {
+                    username,
+                    temp_password,
+                });
             }
             _ => {}
         }
@@ -2010,16 +2686,26 @@ pub async fn post_disable_user(
 
     let disabled_i = if body.disabled { 1 } else { 0 };
     let changed = conn
-        .execute("UPDATE users SET disabled=?1 WHERE user_id=?2", params![disabled_i, user_id])
+        .execute(
+            "UPDATE users SET disabled=?1 WHERE user_id=?2",
+            params![disabled_i, user_id],
+        )
         .map_err(internal_err)?;
     if changed == 0 {
-        return Err(AppError::new(StatusCode::NOT_FOUND, "user_not_found", "User not found."));
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "User not found.",
+        ));
     }
 
     if body.disabled {
         // Kick immediately: remove all sessions and pre-MFA sessions.
         let _ = conn.execute("DELETE FROM sessions WHERE user_id=?1", params![user_id]);
-        let _ = conn.execute("DELETE FROM pre_mfa_sessions WHERE user_id=?1", params![user_id]);
+        let _ = conn.execute(
+            "DELETE FROM pre_mfa_sessions WHERE user_id=?1",
+            params![user_id],
+        );
     }
 
     Ok(Json(DisableUserResponse {
@@ -2035,7 +2721,7 @@ pub async fn post_disable_user(
 
 #[derive(Debug, Deserialize)]
 pub struct UserAccommodationsRequest {
-    pub time_multiplier_x100: Option<i64>,  // 100 = 1.0x, 150 = 1.5x, 200 = 2.0x
+    pub time_multiplier_x100: Option<i64>, // 100 = 1.0x, 150 = 1.5x, 200 = 2.0x
     pub extra_time_ms: Option<i64>,
     pub large_font: Option<bool>,
     pub high_contrast: Option<bool>,
@@ -2100,11 +2786,19 @@ pub async fn put_user_accommodations(
 
     // Check user exists
     let exists: Option<i64> = conn
-        .query_row("SELECT user_id FROM users WHERE user_id=?1", params![user_id], |r| r.get(0))
+        .query_row(
+            "SELECT user_id FROM users WHERE user_id=?1",
+            params![user_id],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(internal_err)?;
     if exists.is_none() {
-        return Err(AppError::new(StatusCode::NOT_FOUND, "user_not_found", "User not found."));
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "User not found.",
+        ));
     }
 
     // Update accommodations
@@ -2173,7 +2867,10 @@ pub async fn get_user_accommodations(
     Ok(Json(accommodations))
 }
 
-fn get_accommodations(conn: &mut rusqlite::Connection, user_id: i64) -> Result<UserAccommodations, AppError> {
+fn get_accommodations(
+    conn: &mut rusqlite::Connection,
+    user_id: i64,
+) -> Result<UserAccommodations, AppError> {
     let row = conn
         .query_row(
             "SELECT time_multiplier_x100, extra_time_ms, large_font, high_contrast, screen_reader_optimized, accommodation_notes FROM users WHERE user_id=?1",
@@ -2195,8 +2892,6 @@ fn get_accommodations(conn: &mut rusqlite::Connection, user_id: i64) -> Result<U
     row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "user_not_found", "User not found."))
 }
 
-
-
 // ============================================================
 // Preview Mode Structures (CDC §17)
 // ============================================================
@@ -2208,10 +2903,10 @@ pub struct PreviewResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub duration_ms: i64,
-    pub mode: String,  // EXAM or TRAINING
+    pub mode: String, // EXAM or TRAINING
     pub questions: Vec<PreviewQuestion>,
     pub total_questions: usize,
-    pub preview_mode: bool,  // Always true
+    pub preview_mode: bool, // Always true
     pub metadata: PreviewMetadata,
 }
 
@@ -2224,12 +2919,12 @@ pub struct PreviewMetadata {
 #[derive(Debug, Serialize)]
 pub struct PreviewQuestion {
     pub question_id: String,
-    pub qtype: String,  // SCQ, MCQ, TF
+    pub qtype: String, // SCQ, MCQ, TF
     pub stem: String,
     pub choices: Vec<PreviewChoice>,
-    pub correct_answer: CorrectAnswer,  // Visible in preview!
+    pub correct_answer: CorrectAnswer, // Visible in preview!
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub explanation: Option<String>,     // Visible in preview!
+    pub explanation: Option<String>, // Visible in preview!
     pub tags: Vec<String>,
     pub weight_milli: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2240,7 +2935,7 @@ pub struct PreviewQuestion {
 pub struct PreviewChoice {
     pub id: String,
     pub label: String,
-    pub is_correct: bool,  // Visible in preview!
+    pub is_correct: bool, // Visible in preview!
 }
 
 #[derive(Debug, Serialize)]
@@ -2261,22 +2956,32 @@ pub async fn get_preview(
 ) -> Result<Json<PreviewResponse>, AppError> {
     // Verify that the user is admin (middleware already enforces this, but double-check)
     if auth.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "admin_required", "Admin access required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "admin_required",
+            "Admin access required",
+        ));
     }
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    
+
     // Fetch exam version metadata
     let (title, duration_ms, state_str): (String, i64, String) = conn
         .query_row(
             "SELECT title, duration_ms, state FROM exam_versions WHERE exam_version_id=?1",
             params![exam_version_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(internal_err)?
-        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Exam version not found."))?;
-    
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "Exam version not found.",
+            )
+        })?;
+
     // Fetch all questions for this exam version
     let mut stmt = conn
         .prepare(
@@ -2284,99 +2989,205 @@ pub async fn get_preview(
              FROM questions WHERE exam_version_id=?1 ORDER BY position ASC"
         )
         .map_err(internal_err)?;
-    
+
     let rows = stmt
         .query_map(params![exam_version_id], |r| {
             Ok((
-                r.get::<_, String>(0)?,  // question_id
-                r.get::<_, String>(1)?,  // qtype
-                r.get::<_, String>(2)?,  // stem
-                r.get::<_, String>(3)?,  // choices_json
-                r.get::<_, String>(4)?,  // answer_json
-                r.get::<_, Option<String>>(5)?,  // explanation
-                r.get::<_, String>(6)?,  // tags_json
-                r.get::<_, i64>(7)?,     // weight_milli
+                r.get::<_, String>(0)?,         // question_id
+                r.get::<_, String>(1)?,         // qtype
+                r.get::<_, String>(2)?,         // stem
+                r.get::<_, String>(3)?,         // choices_json
+                r.get::<_, String>(4)?,         // answer_json
+                r.get::<_, Option<String>>(5)?, // explanation
+                r.get::<_, String>(6)?,         // tags_json
+                r.get::<_, i64>(7)?,            // weight_milli
             ))
         })
         .map_err(internal_err)?;
-    
+
     let mut questions: Vec<PreviewQuestion> = Vec::new();
-    
+
     for row in rows {
-        let (question_id, qtype, stem, choices_json, answer_json, explanation, tags_json, weight_milli) = 
-            row.map_err(internal_err)?;
-        
+        let (
+            question_id,
+            qtype,
+            stem,
+            choices_json,
+            answer_json,
+            explanation,
+            tags_json,
+            weight_milli,
+        ) = row.map_err(internal_err)?;
+
         // Parse choices
-        let choices_raw: Vec<Value> = serde_json::from_str(&choices_json)
-            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "parse_error", "Failed to parse choices"))?;
-        
+        let choices_raw: Vec<Value> = serde_json::from_str(&choices_json).map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "parse_error",
+                "Failed to parse choices",
+            )
+        })?;
+
         // Parse answer
-        let answer_raw: Value = serde_json::from_str(&answer_json)
-            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "parse_error", "Failed to parse answer"))?;
-        
+        let answer_raw: Value = serde_json::from_str(&answer_json).map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "parse_error",
+                "Failed to parse answer",
+            )
+        })?;
+
         // Parse tags
         let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
-        
+
         // Build correct answer and choices with is_correct flag
         let (correct_answer, choices) = match qtype.as_str() {
             "SCQ" => {
-                let correct_choice_id = answer_raw.get("scq_choice_id")
+                let correct_choice_id = answer_raw
+                    .get("scq_choice_id")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
-                
-                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
-                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let is_correct = id == correct_choice_id;
-                    PreviewChoice { id, label, is_correct }
-                }).collect();
-                
-                (CorrectAnswer::SCQ { choice_id: correct_choice_id.to_string() }, choices)
-            },
+
+                let choices: Vec<PreviewChoice> = choices_raw
+                    .iter()
+                    .map(|c| {
+                        let id = c
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let label = c
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let is_correct = id == correct_choice_id;
+                        PreviewChoice {
+                            id,
+                            label,
+                            is_correct,
+                        }
+                    })
+                    .collect();
+
+                (
+                    CorrectAnswer::SCQ {
+                        choice_id: correct_choice_id.to_string(),
+                    },
+                    choices,
+                )
+            }
             "MCQ" => {
-                let correct_choice_ids: Vec<String> = answer_raw.get("mcq_choice_ids")
+                let correct_choice_ids: Vec<String> = answer_raw
+                    .get("mcq_choice_ids")
                     .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
                     .unwrap_or_default();
-                
-                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
-                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let is_correct = correct_choice_ids.contains(&id);
-                    PreviewChoice { id, label, is_correct }
-                }).collect();
-                
-                (CorrectAnswer::MCQ { choice_ids: correct_choice_ids }, choices)
-            },
+
+                let choices: Vec<PreviewChoice> = choices_raw
+                    .iter()
+                    .map(|c| {
+                        let id = c
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let label = c
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let is_correct = correct_choice_ids.contains(&id);
+                        PreviewChoice {
+                            id,
+                            label,
+                            is_correct,
+                        }
+                    })
+                    .collect();
+
+                (
+                    CorrectAnswer::MCQ {
+                        choice_ids: correct_choice_ids,
+                    },
+                    choices,
+                )
+            }
             "TF" => {
-                let correct_choice_id = answer_raw.get("tf_choice_id")
+                let correct_choice_id = answer_raw
+                    .get("tf_choice_id")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
-                
-                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
-                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let is_correct = id == correct_choice_id;
-                    PreviewChoice { id, label, is_correct }
-                }).collect();
-                
+
+                let choices: Vec<PreviewChoice> = choices_raw
+                    .iter()
+                    .map(|c| {
+                        let id = c
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let label = c
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let is_correct = id == correct_choice_id;
+                        PreviewChoice {
+                            id,
+                            label,
+                            is_correct,
+                        }
+                    })
+                    .collect();
+
                 // Determine the boolean value (true if first choice is correct)
                 let value = choices.first().map(|c| c.is_correct).unwrap_or(true);
-                
-                (CorrectAnswer::TF { value, choice_id: correct_choice_id.to_string() }, choices)
-            },
+
+                (
+                    CorrectAnswer::TF {
+                        value,
+                        choice_id: correct_choice_id.to_string(),
+                    },
+                    choices,
+                )
+            }
             _ => {
                 // Fallback for unknown types
-                let choices: Vec<PreviewChoice> = choices_raw.iter().map(|c| {
-                    let id = c.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let label = c.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    PreviewChoice { id, label, is_correct: false }
-                }).collect();
-                
-                (CorrectAnswer::SCQ { choice_id: String::new() }, choices)
+                let choices: Vec<PreviewChoice> = choices_raw
+                    .iter()
+                    .map(|c| {
+                        let id = c
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let label = c
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        PreviewChoice {
+                            id,
+                            label,
+                            is_correct: false,
+                        }
+                    })
+                    .collect();
+
+                (
+                    CorrectAnswer::SCQ {
+                        choice_id: String::new(),
+                    },
+                    choices,
+                )
             }
         };
-        
+
         questions.push(PreviewQuestion {
             question_id,
             qtype,
@@ -2386,13 +3197,13 @@ pub async fn get_preview(
             explanation,
             tags,
             weight_milli,
-            media_url: None,  // TODO: Add media support if needed
+            media_url: None, // TODO: Add media support if needed
         });
     }
-    
+
     let total_questions = questions.len();
     let duration_minutes = duration_ms / 60000;
-    
+
     Ok(Json(PreviewResponse {
         exam_version_id: exam_version_id.clone(),
         title: title.clone(),
@@ -2410,5 +3221,9 @@ pub async fn get_preview(
 }
 
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
 }

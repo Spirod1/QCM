@@ -3,16 +3,14 @@ use crate::db::DbPool;
 use crate::models::HeartbeatResponse;
 use anyhow::{Context, Result};
 use base64::Engine;
+use dashmap::DashMap;
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use std::collections::HashMap;
-use dashmap::DashMap;
-use tokio::time::{self, Duration};
-use tokio::sync::mpsc;
-use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+use tokio::time::{self, Duration};
 use zeroize::Zeroizing;
-
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeartbeatDurableMode {
@@ -39,7 +37,6 @@ pub struct HeartbeatRamEntry {
     pub dirty: bool,
     pub last_flush_ms: i64,
 }
-
 
 #[derive(Debug, Clone)]
 pub struct HeartbeatIdemEntry {
@@ -103,7 +100,9 @@ impl AppState {
         // If absent, derive from root_secret to remain functional without extra secrets.
         let backup_arr: [u8; 32] = match std::env::var("MFA_BACKUP_HMAC_KEY") {
             Ok(v) => {
-                let k = b64.decode(v.as_bytes()).context("decode MFA_BACKUP_HMAC_KEY")?;
+                let k = b64
+                    .decode(v.as_bytes())
+                    .context("decode MFA_BACKUP_HMAC_KEY")?;
                 if k.len() != 32 {
                     anyhow::bail!("MFA_BACKUP_HMAC_KEY must decode to 32 bytes");
                 }
@@ -139,9 +138,12 @@ impl AppState {
             if verifying_keyring.contains_key(&k.kid) {
                 anyhow::bail!("duplicate ed25519 kid in verify keyring: {}", k.kid);
             }
-            let pk = b64
-                .decode(k.public_key_b64.as_bytes())
-                .with_context(|| format!("decode ed25519_verify_keys public_key_b64 for kid={}", k.kid))?;
+            let pk = b64.decode(k.public_key_b64.as_bytes()).with_context(|| {
+                format!(
+                    "decode ed25519_verify_keys public_key_b64 for kid={}",
+                    k.kid
+                )
+            })?;
             if pk.len() != 32 {
                 anyhow::bail!(
                     "ed25519_verify_keys.public_key_b64 for kid={} must decode to 32 bytes",
@@ -155,14 +157,8 @@ impl AppState {
             verifying_keyring.insert(k.kid.clone(), vk);
         }
 
-
-
-                let autosave_enabled = cfg.cdc.durability.autosave_group_commit_enabled;
-        let autosave_max_queue = cfg
-            .cdc
-            .durability
-            .autosave_group_commit_max_queue
-            .max(1) as usize;
+        let autosave_enabled = cfg.cdc.durability.autosave_group_commit_enabled;
+        let autosave_max_queue = cfg.cdc.durability.autosave_group_commit_max_queue.max(1) as usize;
 
         let (autosave_tx, autosave_rx) = if autosave_enabled {
             let (tx, rx) = mpsc::channel(autosave_max_queue);
@@ -187,7 +183,6 @@ impl AppState {
             autosave_tx,
             autosave_gc_queue_depth: Arc::new(AtomicI64::new(0)),
             overload: overload_ctrl,
-
         };
 
         if let Some(rx) = autosave_rx {
@@ -200,7 +195,6 @@ impl AppState {
     pub fn verifying_key_for_kid(&self, kid: &str) -> Option<&VerifyingKey> {
         self.verifying_keyring.get(kid)
     }
-
 }
 
 /// Spawn a lightweight GC task to evict expired heartbeat idempotency entries.
@@ -247,15 +241,15 @@ pub fn maybe_spawn_heartbeat_flusher(state: AppState) {
         loop {
             ticker.tick().await;
             let st2 = st.clone();
-            let _ = tokio::task::spawn_blocking(move || flush_dirty_heartbeats_blocking(&st2))
-                .await;
+            let _ =
+                tokio::task::spawn_blocking(move || flush_dirty_heartbeats_blocking(&st2)).await;
         }
     });
 }
 
 fn flush_dirty_heartbeats_blocking(state: &AppState) -> Result<usize> {
-    use rusqlite::params;
     use crate::db::conn as db_conn;
+    use rusqlite::params;
 
     let now = crate::util::now_ms();
 

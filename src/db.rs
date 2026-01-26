@@ -1,12 +1,12 @@
 #![allow(dead_code)]
 
+use crate::error::AppError;
 use anyhow::{Context, Result};
+use axum::http::StatusCode;
 use r2d2::{Pool, PooledConnection};
 use r2d2_sqlite::SqliteConnectionManager;
-use rusqlite::{params, Connection};
-use axum::http::StatusCode;
-use crate::error::AppError;
 use rusqlite::TransactionBehavior;
+use rusqlite::{params, Connection};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,21 +16,18 @@ pub type DbPool = Pool<SqliteConnectionManager>;
 static SQLITE_PRAGMA_LOGGED: AtomicBool = AtomicBool::new(false);
 static IDEMPOTENCY_CLEANED: AtomicBool = AtomicBool::new(false);
 
-
 pub fn new_pool(cfg: &crate::config::DbConfig) -> Result<DbPool> {
     // r2d2_sqlite requires the init closure to be 'static. Clone cfg to own it inside the closure.
     let cfg_owned = cfg.clone();
     let path = cfg_owned.path.clone();
-    let manager = SqliteConnectionManager::file(path).with_init(move |conn| {
-        init_conn(conn, &cfg_owned)
-    });
+    let manager =
+        SqliteConnectionManager::file(path).with_init(move |conn| init_conn(conn, &cfg_owned));
     let pool = Pool::builder()
         .max_size(16)
         .build(manager)
         .context("create sqlite pool")?;
     Ok(pool)
 }
-
 
 /// Apply the same SQLite PRAGMAs as the server (for CLI tooling / verification).
 pub fn init_conn_for_tools(conn: &mut Connection, cfg: &crate::config::DbConfig) -> Result<()> {
@@ -71,7 +68,10 @@ fn init_conn(conn: &mut Connection, cfg: &crate::config::DbConfig) -> rusqlite::
     // Idempotency cleanup (best-effort) once per process: keep last 24h.
     if !IDEMPOTENCY_CLEANED.swap(true, Ordering::SeqCst) {
         let cutoff = crate::util::now_ms() - 24 * 60 * 60 * 1000;
-        let _ = conn.execute("DELETE FROM idempotency WHERE created_at_ms < ?1", params![cutoff]);
+        let _ = conn.execute(
+            "DELETE FROM idempotency WHERE created_at_ms < ?1",
+            params![cutoff],
+        );
     }
 
     Ok(())
@@ -132,13 +132,14 @@ pub fn run_migrations(pool: &DbPool, migrations_dir: &Path) -> Result<()> {
     // Idempotency cleanup (best-effort) once per process: keep last 24h.
     if !IDEMPOTENCY_CLEANED.swap(true, Ordering::SeqCst) {
         let cutoff = crate::util::now_ms() - 24 * 60 * 60 * 1000;
-        let _ = c.execute("DELETE FROM idempotency WHERE created_at_ms < ?1", params![cutoff]);
+        let _ = c.execute(
+            "DELETE FROM idempotency WHERE created_at_ms < ?1",
+            params![cutoff],
+        );
     }
 
     Ok(())
 }
-
-
 
 pub fn get_synchronous(conn: &Connection) -> rusqlite::Result<String> {
     conn.query_row("PRAGMA synchronous;", [], |r| {
@@ -166,7 +167,10 @@ pub fn set_synchronous(conn: &Connection, mode: &str) -> rusqlite::Result<()> {
     // Idempotency cleanup (best-effort) once per process: keep last 24h.
     if !IDEMPOTENCY_CLEANED.swap(true, Ordering::SeqCst) {
         let cutoff = crate::util::now_ms() - 24 * 60 * 60 * 1000;
-        let _ = conn.execute("DELETE FROM idempotency WHERE created_at_ms < ?1", params![cutoff]);
+        let _ = conn.execute(
+            "DELETE FROM idempotency WHERE created_at_ms < ?1",
+            params![cutoff],
+        );
     }
 
     Ok(())
@@ -188,14 +192,16 @@ pub fn tx_durable_kind<T>(
 
     let t0 = Instant::now();
 
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| {
-        crate::metrics::inc_db_tx_total(kind, "err");
-        AppError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "db_begin",
-            format!("DB begin failed: {}", e),
-        )
-    })?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| {
+            crate::metrics::inc_db_tx_total(kind, "err");
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_begin",
+                format!("DB begin failed: {}", e),
+            )
+        })?;
 
     let out = match f(&tx) {
         Ok(v) => v,
@@ -228,4 +234,3 @@ pub fn tx_durable<T>(
 ) -> Result<T, AppError> {
     tx_durable_kind(conn, "audit", f)
 }
-

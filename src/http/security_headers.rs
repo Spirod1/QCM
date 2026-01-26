@@ -72,9 +72,7 @@ pub async fn security_headers_middleware(
         || path.starts_with("/public/exams")
         || path.starts_with("/public/keys");
 
-    let is_static = path.starts_with("/static/")
-        || path.ends_with(".js")
-        || path.ends_with(".css");
+    let is_static = path.starts_with("/static/") || path.ends_with(".js") || path.ends_with(".css");
 
     let content_type = res
         .headers()
@@ -88,15 +86,15 @@ pub async fn security_headers_middleware(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store, max-age=0"),
         );
-        res.headers_mut().insert(
-            header::PRAGMA,
-            HeaderValue::from_static("no-cache"),
-        );
+        res.headers_mut()
+            .insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     } else if is_exam_related {
-        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     } else if is_static {
         // No fingerprinting => safe default.
-        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
 
     res

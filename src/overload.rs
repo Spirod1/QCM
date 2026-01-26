@@ -66,7 +66,9 @@ impl Drop for InflightGuard {
         }
         self.ctrl.inflight_total.fetch_sub(1, Ordering::Relaxed);
         if self.class == RouteClass::NonCritical {
-            self.ctrl.inflight_non_critical.fetch_sub(1, Ordering::Relaxed);
+            self.ctrl
+                .inflight_non_critical
+                .fetch_sub(1, Ordering::Relaxed);
         }
         self.ctrl.maybe_exit_degraded();
     }
@@ -120,7 +122,11 @@ impl OverloadController {
         }
 
         // Non-critical first to degrade.
-        if path.starts_with("/admin/") || path.starts_with("/grader/") || path.starts_with("/training/") || path.starts_with("/mfa/") {
+        if path.starts_with("/admin/")
+            || path.starts_with("/grader/")
+            || path.starts_with("/training/")
+            || path.starts_with("/mfa/")
+        {
             return RouteClass::NonCritical;
         }
 
@@ -144,9 +150,17 @@ impl OverloadController {
         }
     }
 
-    pub fn try_enter(self: &Arc<Self>, class: RouteClass, autosave_qdepth: i64) -> Result<InflightGuard, OverloadDecision> {
+    pub fn try_enter(
+        self: &Arc<Self>,
+        class: RouteClass,
+        autosave_qdepth: i64,
+    ) -> Result<InflightGuard, OverloadDecision> {
         if !self.enabled {
-            return Ok(InflightGuard { ctrl: self.clone(), class, counted: false });
+            return Ok(InflightGuard {
+                ctrl: self.clone(),
+                class,
+                counted: false,
+            });
         }
 
         self.maybe_enter_degraded(autosave_qdepth);
@@ -171,7 +185,11 @@ impl OverloadController {
                 return Err(self.decision_snapshot());
             }
 
-            return Ok(InflightGuard { ctrl: self.clone(), class, counted: true });
+            return Ok(InflightGuard {
+                ctrl: self.clone(),
+                class,
+                counted: true,
+            });
         }
 
         // Critical: allow as long as we can, but protect the process with a hard total inflight cap.
@@ -183,7 +201,11 @@ impl OverloadController {
             return Err(self.decision_snapshot());
         }
 
-        Ok(InflightGuard { ctrl: self.clone(), class, counted: true })
+        Ok(InflightGuard {
+            ctrl: self.clone(),
+            class,
+            counted: true,
+        })
     }
 
     fn maybe_enter_degraded(&self, autosave_qdepth: i64) {
@@ -201,7 +223,9 @@ impl OverloadController {
             return;
         }
 
-        if self.autosave_gc_queue_depth_degraded > 0 && autosave_qdepth >= self.autosave_gc_queue_depth_degraded {
+        if self.autosave_gc_queue_depth_degraded > 0
+            && autosave_qdepth >= self.autosave_gc_queue_depth_degraded
+        {
             self.force_degraded(DegradedReason::AutosaveBacklog);
             return;
         }
@@ -228,13 +252,15 @@ impl OverloadController {
             self.set_degraded(false, DegradedReason::None);
         } else {
             // Extend hysteresis while still pressured.
-            self.degraded_until_ms.store(now + self.hysteresis_ms, Ordering::Relaxed);
+            self.degraded_until_ms
+                .store(now + self.hysteresis_ms, Ordering::Relaxed);
         }
     }
 
     fn force_degraded(&self, reason: DegradedReason) {
         let now = now_ms();
-        self.degraded_until_ms.store(now + self.hysteresis_ms, Ordering::Relaxed);
+        self.degraded_until_ms
+            .store(now + self.hysteresis_ms, Ordering::Relaxed);
         self.set_degraded(true, reason);
     }
 

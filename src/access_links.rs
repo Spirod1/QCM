@@ -9,12 +9,16 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::models::AuthContext;
 use crate::error::AppError;
+use crate::models::AuthContext;
 
 fn internal_err<E: std::fmt::Display>(e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
-        .with_details(serde_json::json!({ "cause": e.to_string() }))
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
+    .with_details(serde_json::json!({ "cause": e.to_string() }))
 }
 
 fn generic_invalid() -> AppError {
@@ -135,7 +139,6 @@ async fn get_code(Path(code): Path<String>) -> impl IntoResponse {
     Redirect::to(&format!("/?code={c}"))
 }
 
-
 pub async fn post_resolve_access(
     State(state): State<crate::state::AppState>,
     headers: HeaderMap,
@@ -186,10 +189,7 @@ pub async fn post_resolve_access(
 
     // Validate link constraints (no consumption here).
     let now = crate::util::now_ms();
-    if !row.active
-        || row.is_expired(now)
-        || row.is_exhausted()
-    {
+    if !row.active || row.is_expired(now) || row.is_exhausted() {
         return Ok(Json(ResolveAccessResponse {
             ok: false,
             audience: None,
@@ -372,8 +372,9 @@ pub async fn post_create_access_link(
     axum::extract::Extension(ctx): axum::extract::Extension<AuthContext>,
     Json(req): Json<CreateAccessLinkRequest>,
 ) -> Result<Json<CreateAccessLinkResponse>, AppError> {
-    let aud = Audience::parse(req.audience.as_str())
-        .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Audience invalide."))?;
+    let aud = Audience::parse(req.audience.as_str()).ok_or_else(|| {
+        AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Audience invalide.")
+    })?;
 
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
@@ -395,9 +396,9 @@ pub async fn post_create_access_link(
     }
 
     let now = crate::util::now_ms();
-    let expires_at_ms = req
-        .expires_in_minutes
-        .and_then(|m| if m > 0 { Some(now + m * 60_000) } else { None });
+    let expires_at_ms =
+        req.expires_in_minutes
+            .and_then(|m| if m > 0 { Some(now + m * 60_000) } else { None });
 
     let max_uses = req.max_uses.unwrap_or(0).max(0);
 
@@ -681,61 +682,61 @@ pub async fn get_access_link_qr(
     Query(params): Query<QrCodeParams>,
 ) -> Result<impl IntoResponse, AppError> {
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    
+
     // Get the access link token
     let row: Result<(String, String), rusqlite::Error> = conn.query_row(
         "SELECT exam_version_id, code FROM exam_access_links WHERE link_id=?1 AND active=1",
         params![link_id],
-        |r| Ok((r.get(0)?, r.get(1)?))
+        |r| Ok((r.get(0)?, r.get(1)?)),
     );
-    
-    let (_, code) = row.map_err(|_| AppError::new(
-        StatusCode::NOT_FOUND,
-        "not_found",
-        "Access link not found or inactive."
-    ))?;
-    
+
+    let (_, code) = row.map_err(|_| {
+        AppError::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "Access link not found or inactive.",
+        )
+    })?;
+
     // Generate URL using the code
     let url = format!("{}/code/{}", state.cfg.base_origin(), code);
-    
+
     // Generate QR code based on format
     match params.format {
         QrFormat::Png => {
             // Generate QR code as PNG
-            let png_data = crate::qrcode::generate_qr_png(&url, 300).map_err(|e| {
-                internal_err(format!("QR code generation failed: {}", e))
-            })?;
-            
+            let png_data = crate::qrcode::generate_qr_png(&url, 300)
+                .map_err(|e| internal_err(format!("QR code generation failed: {}", e)))?;
+
             // Return as PNG response
             Ok((
                 StatusCode::OK,
-                [(
-                    axum::http::header::CONTENT_TYPE,
-                    "image/png",
-                ), (
-                    axum::http::header::CACHE_CONTROL,
-                    "no-cache, no-store, must-revalidate",
-                )],
-                png_data
+                [
+                    (axum::http::header::CONTENT_TYPE, "image/png"),
+                    (
+                        axum::http::header::CACHE_CONTROL,
+                        "no-cache, no-store, must-revalidate",
+                    ),
+                ],
+                png_data,
             ))
         }
         QrFormat::Svg => {
             // Generate QR code as SVG
-            let svg = crate::qrcode::generate_qr_svg(&url, 300).map_err(|e| {
-                internal_err(format!("QR code generation failed: {}", e))
-            })?;
-            
+            let svg = crate::qrcode::generate_qr_svg(&url, 300)
+                .map_err(|e| internal_err(format!("QR code generation failed: {}", e)))?;
+
             // Return as SVG response
             Ok((
                 StatusCode::OK,
-                [(
-                    axum::http::header::CONTENT_TYPE,
-                    "image/svg+xml",
-                ), (
-                    axum::http::header::CACHE_CONTROL,
-                    "no-cache, no-store, must-revalidate",
-                )],
-                svg.into_bytes()
+                [
+                    (axum::http::header::CONTENT_TYPE, "image/svg+xml"),
+                    (
+                        axum::http::header::CACHE_CONTROL,
+                        "no-cache, no-store, must-revalidate",
+                    ),
+                ],
+                svg.into_bytes(),
             ))
         }
     }

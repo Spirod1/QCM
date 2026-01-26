@@ -204,10 +204,10 @@ pub fn order_anti_repetition(ids: &[String], seed_u64: u64, k: usize) -> Vec<Str
 }
 
 /// Intelligent question ordering with tag-based spacing constraints (CDC §8).
-/// 
+///
 /// This ensures questions with similar tags are spaced apart to reduce clustering
 /// and provide better variety for students.
-/// 
+///
 /// Algorithm:
 /// 1. Extract tags from each question
 /// 2. Use tag_bag_order to bucket by primary tag
@@ -254,10 +254,22 @@ mod tests {
     #[test]
     fn intelligent_shuffle_preserves_count() {
         let items = vec![
-            ("q1".to_string(), vec!["easy".to_string(), "math".to_string()]),
-            ("q2".to_string(), vec!["easy".to_string(), "math".to_string()]),
-            ("q3".to_string(), vec!["hard".to_string(), "science".to_string()]),
-            ("q4".to_string(), vec!["medium".to_string(), "math".to_string()]),
+            (
+                "q1".to_string(),
+                vec!["easy".to_string(), "math".to_string()],
+            ),
+            (
+                "q2".to_string(),
+                vec!["easy".to_string(), "math".to_string()],
+            ),
+            (
+                "q3".to_string(),
+                vec!["hard".to_string(), "science".to_string()],
+            ),
+            (
+                "q4".to_string(),
+                vec!["medium".to_string(), "math".to_string()],
+            ),
         ];
         let seed = [42u8; 32];
         let out = intelligent_shuffle(&items, seed, 2);

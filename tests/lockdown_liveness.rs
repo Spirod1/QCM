@@ -1,4 +1,3 @@
-
 use rusqlite::{params, OptionalExtension};
 use std::collections::HashMap;
 use std::fs;
@@ -29,7 +28,7 @@ fn mk_temp_dir() -> PathBuf {
 }
 
 fn write_config(tmp: &Path, port: u16, db_path: &Path) -> PathBuf {
-        let cfg = format!(
+    let cfg = format!(
         r#"
 [server]
 listen = "127.0.0.1:{port}"
@@ -172,16 +171,18 @@ fn http_request(
     if let Some(c) = cookie {
         req.push_str(&format!("Cookie: {}\r\n", c));
     }
-        let mut hdrs: Vec<(&str, String)> = Vec::new();
+    let mut hdrs: Vec<(&str, String)> = Vec::new();
     let mut has_rid = false;
     for (k, v) in hdrs.iter() {
-        if k.eq_ignore_ascii_case("X-Request-Id") { has_rid = true; }
+        if k.eq_ignore_ascii_case("X-Request-Id") {
+            has_rid = true;
+        }
         hdrs.push((k, v.to_string()));
     }
     if method == "POST" && !has_rid {
         hdrs.push(("X-Request-Id", uuid::Uuid::new_v4().to_string()));
     }
-for (k, v) in hdrs.iter() {
+    for (k, v) in hdrs.iter() {
         req.push_str(&format!("{}: {}\r\n", k, v));
     }
     req.push_str(&format!("Content-Length: {}\r\n\r\n", body_bytes.len()));
@@ -199,7 +200,12 @@ for (k, v) in hdrs.iter() {
 
     let mut lines = head.split("\r\n");
     let status_line = lines.next().unwrap_or("");
-    let status: u16 = status_line.split_whitespace().nth(1).unwrap_or("0").parse().unwrap_or(0);
+    let status: u16 = status_line
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or("0")
+        .parse()
+        .unwrap_or(0);
 
     let mut hdrs = HashMap::new();
     for l in lines {
@@ -211,7 +217,8 @@ for (k, v) in hdrs.iter() {
 }
 
 fn first_exam_version_id(port: u16, cookie: &str) -> String {
-    let (st, _hdrs, body) = http_request(port, "GET", "/public/exams", Some(cookie), &[], None).unwrap();
+    let (st, _hdrs, body) =
+        http_request(port, "GET", "/public/exams", Some(cookie), &[], None).unwrap();
     assert_eq!(st, 200);
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     v["exams"][0]["versions"][0]["exam_version_id"]

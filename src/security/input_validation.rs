@@ -1,5 +1,5 @@
 //! Input validation and sanitization
-//! 
+//!
 //! Provides validation for common input types to prevent injection attacks
 
 use std::fmt;
@@ -43,7 +43,7 @@ impl fmt::Display for InputValidationError {
 impl std::error::Error for InputValidationError {}
 
 /// Validate cookie value
-/// 
+///
 /// Checks for:
 /// - Null bytes (injection attack)
 /// - Control characters (except tab)
@@ -51,7 +51,7 @@ impl std::error::Error for InputValidationError {}
 /// - Valid cookie characters
 pub fn validate_cookie_value(value: &str) -> Result<(), InputValidationError> {
     const MAX_COOKIE_SIZE: usize = 4096;
-    
+
     // Check size
     if value.len() > MAX_COOKIE_SIZE {
         return Err(InputValidationError::SizeExceeded {
@@ -59,38 +59,41 @@ pub fn validate_cookie_value(value: &str) -> Result<(), InputValidationError> {
             actual: value.len(),
         });
     }
-    
+
     // Check for null bytes
     if value.contains('\0') {
         return Err(InputValidationError::NullByteFound);
     }
-    
+
     // Check for control characters (except tab)
     for c in value.chars() {
         if c.is_control() && c != '\t' {
             return Err(InputValidationError::ControlCharFound);
         }
     }
-    
+
     // Cookie values should be ASCII graphic or space
-    if !value.chars().all(|c| c.is_ascii_graphic() || c == ' ' || c == '\t') {
+    if !value
+        .chars()
+        .all(|c| c.is_ascii_graphic() || c == ' ' || c == '\t')
+    {
         return Err(InputValidationError::InvalidCookieValue(
-            "Cookie must contain only ASCII graphic characters".to_string()
+            "Cookie must contain only ASCII graphic characters".to_string(),
         ));
     }
-    
+
     Ok(())
 }
 
 /// Validate HTTP header value
-/// 
+///
 /// Checks for:
 /// - Null bytes
 /// - Control characters (except tab, CR, LF for folding)
 /// - Maximum size (8KB per header)
 pub fn validate_header_value(value: &str) -> Result<(), InputValidationError> {
     const MAX_HEADER_SIZE: usize = 8192;
-    
+
     // Check size
     if value.len() > MAX_HEADER_SIZE {
         return Err(InputValidationError::SizeExceeded {
@@ -98,12 +101,12 @@ pub fn validate_header_value(value: &str) -> Result<(), InputValidationError> {
             actual: value.len(),
         });
     }
-    
+
     // Check for null bytes
     if value.contains('\0') {
         return Err(InputValidationError::NullByteFound);
     }
-    
+
     // Check for dangerous control characters
     // Allow tab, CR, LF for header folding
     for c in value.chars() {
@@ -111,34 +114,34 @@ pub fn validate_header_value(value: &str) -> Result<(), InputValidationError> {
             return Err(InputValidationError::ControlCharFound);
         }
     }
-    
+
     Ok(())
 }
 
 /// Validate that a string is safe for SQL LIKE patterns
-/// 
+///
 /// Escapes % and _ characters that have special meaning in SQL LIKE
 pub fn escape_sql_like_pattern(pattern: &str) -> String {
     pattern
-        .replace('\\', "\\\\")  // Escape backslash first
-        .replace('%', "\\%")    // Escape percent
-        .replace('_', "\\_")    // Escape underscore
+        .replace('\\', "\\\\") // Escape backslash first
+        .replace('%', "\\%") // Escape percent
+        .replace('_', "\\_") // Escape underscore
 }
 
 /// Validate that a string is a safe identifier (alphanumeric + underscore)
-/// 
+///
 /// Used for table names, column names, etc. in dynamic SQL
 pub fn is_safe_identifier(s: &str) -> bool {
     if s.is_empty() {
         return false;
     }
-    
+
     // Must start with letter or underscore
     let first = s.chars().next().unwrap();
     if !first.is_ascii_alphabetic() && first != '_' {
         return false;
     }
-    
+
     // Rest must be alphanumeric or underscore
     s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
@@ -195,7 +198,7 @@ mod tests {
         assert!(is_safe_identifier("user_id"));
         assert!(is_safe_identifier("_internal"));
         assert!(is_safe_identifier("table123"));
-        
+
         assert!(!is_safe_identifier("")); // Empty
         assert!(!is_safe_identifier("123table")); // Starts with digit
         assert!(!is_safe_identifier("table-name")); // Contains dash

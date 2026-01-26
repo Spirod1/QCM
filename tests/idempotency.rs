@@ -1,4 +1,3 @@
-
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -11,7 +10,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 fn bin_path() -> PathBuf {
-    PathBuf::from(std::env::var("CARGO_BIN_EXE_qcm_server").expect("CARGO_BIN_EXE_qcm_server not set"))
+    PathBuf::from(
+        std::env::var("CARGO_BIN_EXE_qcm_server").expect("CARGO_BIN_EXE_qcm_server not set"),
+    )
 }
 
 fn mk_temp_dir() -> PathBuf {
@@ -34,7 +35,7 @@ fn mk_temp_dir() -> PathBuf {
 }
 
 fn write_cfg(dir: &Path, db_path: &Path, port: u16) -> PathBuf {
-        let cfg = format!(
+    let cfg = format!(
         r#"
 [server]
 listen = "127.0.0.1:{port}"
@@ -335,12 +336,19 @@ fn idempotency_submit_exactly_once_after_ack() {
             ("Authorization", &format!("Bearer {}", token)),
             ("X-Request-Id", &uuid::Uuid::new_v4().to_string()),
         ],
-        { let body_ready = serde_json::json!({"attempt_id": attempt_id, "client_now_ms": 0}).to_string(); Some(body_ready.as_str()) },
+        {
+            let body_ready =
+                serde_json::json!({"attempt_id": attempt_id, "client_now_ms": 0}).to_string();
+            Some(body_ready.as_str())
+        },
     );
     assert_eq!(st_ready, 200, "ready failed: {}", b_ready);
     let v_ready: Value = serde_json::from_str(&b_ready).unwrap();
     let writer = v_ready["writer_token"].as_str().unwrap().to_string();
-    let hb_secret_b64 = v_ready["heartbeat_secret_b64"].as_str().unwrap().to_string();
+    let hb_secret_b64 = v_ready["heartbeat_secret_b64"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let hb_secret = b64_decode(&hb_secret_b64);
 
     // Build autosave A
@@ -434,7 +442,10 @@ fn idempotency_submit_exactly_once_after_ack() {
         Some(&body_b),
     );
     assert_eq!(st3, 200);
-    assert_eq!(b1, b3, "cached response must be returned even with different payload");
+    assert_eq!(
+        b1, b3,
+        "cached response must be returned even with different payload"
+    );
 
     let (ans_json_3, updated_ms_3): (String, i64) = conn
         .query_row(
@@ -456,7 +467,8 @@ fn idempotency_submit_exactly_once_after_ack() {
         "client_now_ms": client_now_ms,
         "hmac_b64": b64_encode(&sig2),
         "answers": answers
-    }).to_string();
+    })
+    .to_string();
 
     let (st4, _h4, b4) = http_json(
         "POST",

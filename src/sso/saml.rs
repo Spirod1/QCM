@@ -1,18 +1,18 @@
 use crate::error::AppError;
 use crate::models::Role;
+use crate::sso::common::{create_sso_session, log_sso_event, provision_sso_user, SsoUserData};
 use crate::state::AppState;
-use crate::sso::common::{SsoUserData, provision_sso_user, create_sso_session, log_sso_event};
 use axum::{
-    extract::{Path, State, Form},
-    response::{Redirect, IntoResponse},
+    extract::{Form, Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect},
     routing::{get, post},
     Router,
-    http::StatusCode,
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use flate2::{write::DeflateEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use flate2::{Compression, write::DeflateEncoder};
 
 /// SAML 2.0 Configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,8 +59,9 @@ pub struct SamlAcsForm {
 pub fn generate_authn_request(config: &SamlConfig, relay_state: &str) -> Result<String, AppError> {
     let id = format!("_qcm_{}", uuid::Uuid::new_v4().to_string());
     let issue_instant = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    
-    let authn_request = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+
+    let authn_request = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <samlp:AuthnRequest 
     xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
     xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
@@ -81,26 +82,34 @@ pub fn generate_authn_request(config: &SamlConfig, relay_state: &str) -> Result<
         acs_url = config.sp_acs_url,
         issuer = config.sp_entity_id,
     );
-    
+
     // Deflate + Base64 for HTTP-Redirect binding
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(authn_request.as_bytes()).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "compression_error", "Failed to compress request")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "compression_error",
+            "Failed to compress request",
+        )
     })?;
     let compressed = encoder.finish().map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "compression_error", "Failed to finish compression")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "compression_error",
+            "Failed to finish compression",
+        )
     })?;
-    
+
     let encoded = BASE64.encode(&compressed);
     let url_encoded = urlencoding::encode(&encoded);
-    
+
     let redirect_url = format!(
         "{}?SAMLRequest={}&RelayState={}",
         config.idp_sso_url,
         url_encoded,
         urlencoding::encode(relay_state)
     );
-    
+
     Ok(redirect_url)
 }
 
@@ -111,18 +120,27 @@ pub fn validate_saml_response(
 ) -> Result<SamlAssertion, AppError> {
     // Decode Base64
     let response_xml = BASE64.decode(saml_response_b64).map_err(|_| {
-        AppError::new(StatusCode::BAD_REQUEST, "invalid_base64", "Invalid SAML response encoding")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_base64",
+            "Invalid SAML response encoding",
+        )
     })?;
-    
+
     let response_str = String::from_utf8(response_xml).map_err(|_| {
-        AppError::new(StatusCode::BAD_REQUEST, "invalid_utf8", "Invalid SAML response format")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_utf8",
+            "Invalid SAML response format",
+        )
     })?;
-    
+
     // Parse XML (simplified - in production, validate signatures properly)
-    let name_id = extract_xml_value(&response_str, "NameID").unwrap_or_else(|| "unknown".to_string());
+    let name_id =
+        extract_xml_value(&response_str, "NameID").unwrap_or_else(|| "unknown".to_string());
     let email = extract_xml_value(&response_str, "email");
     let display_name = extract_xml_value(&response_str, "displayName");
-    
+
     Ok(SamlAssertion {
         name_id,
         email,
@@ -134,12 +152,12 @@ pub fn validate_saml_response(
 
 /// Extract value from XML (simplified helper)
 fn extract_xml_value(xml: &str, tag: &str) -> Option<String> {
-    xml.find(&format!("<{}>", tag))
-        .and_then(|start| {
-            let content_start = start + tag.len() + 2;
-            xml[content_start..].find(&format!("</{}>", tag))
-                .map(|end| xml[content_start..content_start + end].to_string())
-        })
+    xml.find(&format!("<{}>", tag)).and_then(|start| {
+        let content_start = start + tag.len() + 2;
+        xml[content_start..]
+            .find(&format!("</{}>", tag))
+            .map(|end| xml[content_start..content_start + end].to_string())
+    })
 }
 
 /// Generate SP metadata
@@ -174,19 +192,33 @@ pub fn generate_sp_metadata(config: &SamlConfig) -> String {
 /// Get SAML config for provider
 fn get_saml_config(state: &AppState, provider_id: &str) -> Result<SamlConfig, AppError> {
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database connection failed",
+        )
     })?;
-    
-    let config_json = conn.query_row(
-        "SELECT config_json FROM sso_providers WHERE provider_id = ?1 AND protocol = 'saml'",
-        rusqlite::params![provider_id],
-        |row| row.get::<_, String>(0)
-    ).map_err(|_| {
-        AppError::new(StatusCode::NOT_FOUND, "provider_not_found", "SAML provider not found")
-    })?;
-    
+
+    let config_json = conn
+        .query_row(
+            "SELECT config_json FROM sso_providers WHERE provider_id = ?1 AND protocol = 'saml'",
+            rusqlite::params![provider_id],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::NOT_FOUND,
+                "provider_not_found",
+                "SAML provider not found",
+            )
+        })?;
+
     serde_json::from_str(&config_json).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "config_error", "Invalid provider configuration")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "config_error",
+            "Invalid provider configuration",
+        )
     })
 }
 
@@ -209,10 +241,10 @@ async fn saml_acs(
 ) -> Result<impl IntoResponse, AppError> {
     let config = get_saml_config(&state, &provider_id)?;
     let assertion = validate_saml_response(&config, &form.saml_response)?;
-    
+
     // Determine role (default to Student, can be customized)
     let role = Role::Student;
-    
+
     // Auto-provision user
     let sso_data = SsoUserData {
         external_id: assertion.name_id.clone(),
@@ -220,15 +252,23 @@ async fn saml_acs(
         display_name: assertion.display_name.clone(),
         role: role.clone(),
     };
-    
+
     let (user_id, username) = provision_sso_user(&state, &provider_id, &sso_data).await?;
-    
+
     // Create session
     let session_token = create_sso_session(&state, user_id, &username, role).await?;
-    
+
     // Audit log
-    log_sso_event(&state, &provider_id, "saml", &assertion.name_id, true, Some(&username)).await?;
-    
+    log_sso_event(
+        &state,
+        &provider_id,
+        "saml",
+        &assertion.name_id,
+        true,
+        Some(&username),
+    )
+    .await?;
+
     Ok(Redirect::to(&format!("/?session={}", session_token)))
 }
 
@@ -239,7 +279,13 @@ async fn saml_metadata(
 ) -> Result<impl IntoResponse, AppError> {
     let config = get_saml_config(&state, &provider_id)?;
     let metadata = generate_sp_metadata(&config);
-    Ok(([(axum::http::header::CONTENT_TYPE, "application/samlmetadata+xml")], metadata))
+    Ok((
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/samlmetadata+xml",
+        )],
+        metadata,
+    ))
 }
 
 /// SAML logout endpoint (SLO)
@@ -284,10 +330,7 @@ impl SAMLServiceProvider {
     }
 
     /// Validate SAML Response (assertion)
-    pub fn validate_response(
-        &self,
-        _saml_response: &str,
-    ) -> Result<SAMLAssertion, AppError> {
+    pub fn validate_response(&self, _saml_response: &str) -> Result<SAMLAssertion, AppError> {
         // TODO: Implement SAML Response validation
         // This would parse XML, verify signatures, check timestamps
         Err(AppError::new(
@@ -314,9 +357,7 @@ impl SAMLServiceProvider {
         index="0" />
   </md:SPSSODescriptor>
 </md:EntityDescriptor>"#,
-            self.config.sp_entity_id,
-            self.config.sign_requests,
-            self.config.sp_acs_url
+            self.config.sp_entity_id, self.config.sign_requests, self.config.sp_acs_url
         );
         Ok(metadata)
     }

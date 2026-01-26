@@ -1,15 +1,18 @@
 #![allow(dead_code)]
 
-use axum::{extract::{Path, State}, Json, Router};
-use axum::routing::{get, post, put, delete};
-use axum::Extension;
-use serde::{Deserialize, Serialize};
-use rusqlite::{params, OptionalExtension};
 use crate::error::AppError;
-use crate::models::{AuthContext, Role, OkResponse};
+use crate::models::{AuthContext, OkResponse, Role};
 use crate::state::AppState;
 use crate::util::now_ms;
 use axum::http::StatusCode;
+use axum::routing::{delete, get, post, put};
+use axum::Extension;
+use axum::{
+    extract::{Path, State},
+    Json, Router,
+};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExamSchedule {
@@ -38,15 +41,19 @@ impl ExamSchedule {
     pub fn get_phase(&self, now_ms: i64) -> ExamPhase {
         let lobby_start = self.start_datetime_ms - (self.lobby_minutes as i64 * 60_000);
         let late_join_end = self.start_datetime_ms + (self.late_join_minutes as i64 * 60_000);
-        
-        if now_ms < lobby_start { return ExamPhase::NotYet; }
-        if now_ms < self.start_datetime_ms { return ExamPhase::Lobby; }
-        
+
+        if now_ms < lobby_start {
+            return ExamPhase::NotYet;
+        }
+        if now_ms < self.start_datetime_ms {
+            return ExamPhase::Lobby;
+        }
+
         // If late joins are allowed (late_join_minutes > 0) and we're in the late join window
         if self.late_join_minutes > 0 && now_ms < late_join_end {
             return ExamPhase::LateJoinAllowed;
         }
-        
+
         // If we're past late join period (or no late joins allowed) but before exam end
         if now_ms < self.end_datetime_ms {
             // If late joins were never allowed, it's just Running
@@ -56,15 +63,12 @@ impl ExamSchedule {
             // Otherwise, late joins are now closed
             return ExamPhase::LateJoinClosed;
         }
-        
+
         ExamPhase::Ended
     }
-    
+
     pub fn remaining_for_student(&self, join_time_ms: i64, now_ms: i64) -> i64 {
-        let student_end = std::cmp::min(
-            join_time_ms + self.duration_ms,
-            self.end_datetime_ms
-        );
+        let student_end = std::cmp::min(join_time_ms + self.duration_ms, self.end_datetime_ms);
         (student_end - now_ms).max(0)
     }
 }
@@ -82,8 +86,14 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/exam/:exam_id/schedules", get(list_schedules))
         .route("/admin/exam/:exam_id/schedules", post(create_schedule))
-        .route("/admin/exam/:exam_id/schedules/:schedule_id", put(update_schedule))
-        .route("/admin/exam/:exam_id/schedules/:schedule_id", delete(delete_schedule))
+        .route(
+            "/admin/exam/:exam_id/schedules/:schedule_id",
+            put(update_schedule),
+        )
+        .route(
+            "/admin/exam/:exam_id/schedules/:schedule_id",
+            delete(delete_schedule),
+        )
         .route("/exam/:exam_id/lobby", get(get_lobby_status))
 }
 
@@ -94,9 +104,13 @@ async fn create_schedule(
     Json(body): Json<CreateScheduleRequest>,
 ) -> Result<Json<ExamSchedule>, AppError> {
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Admin role required",
+        ));
     }
-    
+
     let schedule = ExamSchedule {
         schedule_id: format!("sched_{}", uuid::Uuid::new_v4()),
         exam_version_id: exam_id,
@@ -108,7 +122,7 @@ async fn create_schedule(
         created_by: ctx.user_id,
         created_at_ms: now_ms(),
     };
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "INSERT INTO exam_schedules (schedule_id, exam_version_id, start_datetime_ms, end_datetime_ms, duration_ms, lobby_minutes, late_join_minutes, created_by, created_at_ms)
@@ -125,7 +139,7 @@ async fn create_schedule(
             schedule.created_at_ms
         ]
     ).map_err(internal_err)?;
-    
+
     Ok(Json(schedule))
 }
 
@@ -135,29 +149,37 @@ async fn list_schedules(
     Extension(ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<ExamSchedule>>, AppError> {
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Admin role required",
+        ));
     }
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn.prepare(
         "SELECT schedule_id, exam_version_id, start_datetime_ms, end_datetime_ms, duration_ms, lobby_minutes, late_join_minutes, created_by, created_at_ms
          FROM exam_schedules WHERE exam_version_id = ? ORDER BY start_datetime_ms ASC"
     ).map_err(internal_err)?;
-    
-    let schedules = stmt.query_map([&exam_id], |r| {
-        Ok(ExamSchedule {
-            schedule_id: r.get(0)?,
-            exam_version_id: r.get(1)?,
-            start_datetime_ms: r.get(2)?,
-            end_datetime_ms: r.get(3)?,
-            duration_ms: r.get(4)?,
-            lobby_minutes: r.get(5)?,
-            late_join_minutes: r.get(6)?,
-            created_by: r.get(7)?,
-            created_at_ms: r.get(8)?,
+
+    let schedules = stmt
+        .query_map([&exam_id], |r| {
+            Ok(ExamSchedule {
+                schedule_id: r.get(0)?,
+                exam_version_id: r.get(1)?,
+                start_datetime_ms: r.get(2)?,
+                end_datetime_ms: r.get(3)?,
+                duration_ms: r.get(4)?,
+                lobby_minutes: r.get(5)?,
+                late_join_minutes: r.get(6)?,
+                created_by: r.get(7)?,
+                created_at_ms: r.get(8)?,
+            })
         })
-    }).map_err(internal_err)?.collect::<Result<Vec<_>, _>>().map_err(internal_err)?;
-    
+        .map_err(internal_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(internal_err)?;
+
     Ok(Json(schedules))
 }
 
@@ -168,9 +190,13 @@ async fn update_schedule(
     Json(body): Json<CreateScheduleRequest>,
 ) -> Result<Json<ExamSchedule>, AppError> {
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Admin role required",
+        ));
     }
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "UPDATE exam_schedules SET start_datetime_ms=?1, end_datetime_ms=?2, duration_ms=?3, lobby_minutes=?4, late_join_minutes=?5
@@ -185,7 +211,7 @@ async fn update_schedule(
             exam_id
         ]
     ).map_err(internal_err)?;
-    
+
     // Fetch and return updated schedule
     let schedule: ExamSchedule = conn.query_row(
         "SELECT schedule_id, exam_version_id, start_datetime_ms, end_datetime_ms, duration_ms, lobby_minutes, late_join_minutes, created_by, created_at_ms
@@ -203,7 +229,7 @@ async fn update_schedule(
             created_at_ms: r.get(8)?,
         })
     ).map_err(internal_err)?;
-    
+
     Ok(Json(schedule))
 }
 
@@ -213,15 +239,20 @@ async fn delete_schedule(
     Extension(ctx): Extension<AuthContext>,
 ) -> Result<Json<OkResponse>, AppError> {
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Admin role required",
+        ));
     }
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "DELETE FROM exam_schedules WHERE schedule_id=? AND exam_version_id=?",
-        params![schedule_id, exam_id]
-    ).map_err(internal_err)?;
-    
+        params![schedule_id, exam_id],
+    )
+    .map_err(internal_err)?;
+
     Ok(Json(OkResponse { ok: true }))
 }
 
@@ -239,7 +270,7 @@ async fn get_lobby_status(
     Extension(_ctx): Extension<AuthContext>,
 ) -> Result<Json<LobbyStatus>, AppError> {
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    
+
     // Get active schedule for this exam
     let schedule: Option<ExamSchedule> = conn.query_row(
         "SELECT schedule_id, exam_version_id, start_datetime_ms, end_datetime_ms, duration_ms, lobby_minutes, late_join_minutes, created_by, created_at_ms
@@ -257,17 +288,19 @@ async fn get_lobby_status(
             created_at_ms: r.get(8)?,
         })
     ).optional().map_err(internal_err)?;
-    
+
     let current_time = now_ms();
-    
+
     if let Some(sched) = schedule {
         let phase = sched.get_phase(current_time);
-        let lobby_count: i32 = conn.query_row(
-            "SELECT COUNT(*) FROM attempts WHERE exam_version_id = ? AND state = 'LOBBY'",
-            [&exam_id],
-            |r| r.get(0)
-        ).unwrap_or(0);
-        
+        let lobby_count: i32 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM attempts WHERE exam_version_id = ? AND state = 'LOBBY'",
+                [&exam_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+
         Ok(Json(LobbyStatus {
             phase,
             lobby_count,
@@ -285,5 +318,9 @@ async fn get_lobby_status(
 }
 
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
 }

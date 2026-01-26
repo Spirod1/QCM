@@ -8,47 +8,46 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::Json;
-use rand_core::RngCore;
+use getrandom::getrandom;
 use rand_core::OsRng;
+use rand_core::RngCore;
 use rusqlite::{params, OptionalExtension};
 use serde_json::json;
-use getrandom::getrandom;
 
 /// Generate a cryptographically secure token with dual entropy sources
-/// 
+///
 /// Provides defense in depth by mixing two independent entropy sources:
 /// 1. getrandom (system entropy via syscall)
 /// 2. OsRng (Rust's OS RNG)
-/// 
+///
 /// The two sources are XORed together, ensuring that even if one source
 /// is compromised, the token remains secure as long as the other source
 /// provides good entropy.
 fn generate_secure_token() -> anyhow::Result<[u8; 32]> {
     let mut token = [0u8; 32];
-    
+
     // Primary entropy source (getrandom syscall)
-    getrandom(&mut token).map_err(|_| {
-        anyhow::anyhow!("Failed to generate secure token: entropy source failure")
-    })?;
-    
+    getrandom(&mut token)
+        .map_err(|_| anyhow::anyhow!("Failed to generate secure token: entropy source failure"))?;
+
     // Secondary entropy source (OsRng)
     let mut rng = OsRng;
     let mut secondary = [0u8; 32];
     rng.fill_bytes(&mut secondary);
-    
+
     // XOR both sources for defense in depth
     for i in 0..32 {
         token[i] ^= secondary[i];
     }
-    
+
     // Securely zero secondary buffer
     crate::crypto::secure_zero::secure_zero(&mut secondary);
-    
+
     Ok(token)
 }
 
 /// Parse cookie with comprehensive security checks
-/// 
+///
 /// Defends against:
 /// - Cookie header size attacks (max 8KB)
 /// - Null byte injection
@@ -59,34 +58,34 @@ fn parse_cookie(cookies: &str, name: &str) -> Option<String> {
     if cookies.len() > 8192 {
         return None;
     }
-    
+
     // Check for null bytes (injection attack)
     if cookies.contains('\0') || name.contains('\0') {
         return None;
     }
-    
+
     // Check for control characters (except tab which is allowed in HTTP)
     for c in cookies.chars() {
         if c.is_control() && c != '\t' {
             return None;
         }
     }
-    
+
     for part in cookies.split(';') {
         let p = part.trim();
-        
+
         // Limit individual cookie size
         if p.len() > 4096 {
             continue;
         }
-        
+
         if let Some((k, v)) = p.split_once('=') {
             let k_trimmed = k.trim();
-            
+
             // Constant-time name comparison to prevent timing attacks
             if crate::crypto::ct_compare::ct_eq_str(k_trimmed, name) {
                 let v_trimmed = v.trim();
-                
+
                 // Validate value characters (must be ASCII graphic or space)
                 if v_trimmed.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
                     return Some(v_trimmed.to_string());
@@ -104,13 +103,16 @@ fn role_requires_mfa(cfg: &crate::config::SecurityConfig, role: &Role) -> bool {
         .any(|r| r.eq_ignore_ascii_case(target))
 }
 
-
 pub async fn auth_middleware<B>(
     State(state): State<crate::state::AppState>,
     mut req: Request<B>,
     next: Next<B>,
 ) -> Result<Response, AppError> {
-    let token_opt = extract_session_token(req.headers(), &state.cfg.security.auth_mode, &state.cfg.security.cookie_name);
+    let token_opt = extract_session_token(
+        req.headers(),
+        &state.cfg.security.auth_mode,
+        &state.cfg.security.cookie_name,
+    );
 
     if let Some(token) = token_opt {
         let now = now_ms();
@@ -140,18 +142,39 @@ pub async fn auth_middleware<B>(
             .optional()
             .map_err(internal_err)?;
 
-        if let Some((session_id, csrf_token, expires_at_ms, last_seen_ms, user_id, username, role_s, mfa_enabled_i64, user_storage_ns)) = row {
+        if let Some((
+            session_id,
+            csrf_token,
+            expires_at_ms,
+            last_seen_ms,
+            user_id,
+            username,
+            role_s,
+            mfa_enabled_i64,
+            user_storage_ns,
+        )) = row
+        {
             // CDC Step22: session TTL + idle timeout + MFA enforcement (admin/grader)
             let path = req.uri().path();
             let is_login = matches!(path, "/login" | "/admin/login" | "/grader/login");
-            let auth_sensitive = path == "/me" || path == "/logout" || path.starts_with("/admin") || path.starts_with("/grader");
+            let auth_sensitive = path == "/me"
+                || path == "/logout"
+                || path.starts_with("/admin")
+                || path.starts_with("/grader");
 
             // TTL expiry
             if expires_at_ms < now {
                 // session expired; delete best-effort
-                let _ = conn.execute("DELETE FROM sessions WHERE session_id = ?1", params![session_id]);
+                let _ = conn.execute(
+                    "DELETE FROM sessions WHERE session_id = ?1",
+                    params![session_id],
+                );
                 if auth_sensitive && !is_login {
-                    return Err(AppError::new(StatusCode::UNAUTHORIZED, "session_expired", "Session expired. Please login again."));
+                    return Err(AppError::new(
+                        StatusCode::UNAUTHORIZED,
+                        "session_expired",
+                        "Session expired. Please login again.",
+                    ));
                 }
             } else {
                 let role = match role_s.as_str() {
@@ -164,9 +187,16 @@ pub async fn auth_middleware<B>(
                 if role_requires_mfa(&state.cfg.security, &role) {
                     let idle_ms = (state.cfg.security.session_idle_minutes as i64) * 60_000;
                     if idle_ms > 0 && (now - last_seen_ms) > idle_ms {
-                        let _ = conn.execute("DELETE FROM sessions WHERE session_id = ?1", params![session_id]);
+                        let _ = conn.execute(
+                            "DELETE FROM sessions WHERE session_id = ?1",
+                            params![session_id],
+                        );
                         if auth_sensitive && !is_login {
-                            return Err(AppError::new(StatusCode::UNAUTHORIZED, "session_expired", "Session expired. Please login again."));
+                            return Err(AppError::new(
+                                StatusCode::UNAUTHORIZED,
+                                "session_expired",
+                                "Session expired. Please login again.",
+                            ));
                         }
                         // treat as unauthenticated for non-sensitive endpoints
                         return Ok(next.run(req).await);
@@ -175,12 +205,17 @@ pub async fn auth_middleware<B>(
 
                 // MFA mandatory roles: never accept a legacy session for admin/grader without MFA.
                 if role_requires_mfa(&state.cfg.security, &role) && mfa_enabled_i64 == 0 {
-                    let _ = conn.execute("DELETE FROM sessions WHERE session_id = ?1", params![session_id]);
+                    let _ = conn.execute(
+                        "DELETE FROM sessions WHERE session_id = ?1",
+                        params![session_id],
+                    );
                     if auth_sensitive && !is_login {
-                        return Err(
-                            AppError::new(StatusCode::LOCKED, "mfa_enroll_required", "MFA enrollment required.")
-                                .with_details(json!({"next":"setup"})),
-                        );
+                        return Err(AppError::new(
+                            StatusCode::LOCKED,
+                            "mfa_enroll_required",
+                            "MFA enrollment required.",
+                        )
+                        .with_details(json!({"next":"setup"})));
                     }
                     // Do not attach ctx; allow request to proceed as unauthenticated (eg /login).
                     return Ok(next.run(req).await);
@@ -209,20 +244,24 @@ pub async fn auth_middleware<B>(
 }
 
 /// Extract session token with security hardening
-/// 
+///
 /// Defends against:
 /// - Header injection attacks
 /// - Case sensitivity attacks
 /// - Whitespace bypasses
 /// - Malformed Bearer tokens
-pub(crate) fn extract_session_token(headers: &HeaderMap, mode: &str, cookie_name: &str) -> Option<String> {
+pub(crate) fn extract_session_token(
+    headers: &HeaderMap,
+    mode: &str,
+    cookie_name: &str,
+) -> Option<String> {
     if mode == "header" {
         // Get Authorization header
         let auth_value = headers.get("authorization")?;
-        
+
         // Convert to string with validation
         let auth = auth_value.to_str().ok()?;
-        
+
         // Check for header injection attempts (null bytes, control chars)
         if auth.contains('\0') {
             return None;
@@ -232,33 +271,36 @@ pub(crate) fn extract_session_token(headers: &HeaderMap, mode: &str, cookie_name
                 return None;
             }
         }
-        
+
         // Trim whitespace
         let auth = auth.trim();
-        
+
         // Case-insensitive Bearer prefix check
         if auth.len() < 7 {
             return None;
         }
-        
+
         let prefix = &auth[..7];
         if !prefix.eq_ignore_ascii_case("bearer ") {
             return None;
         }
-        
+
         // Extract token part
         let token = auth[7..].trim();
-        
+
         // Validate token is not empty and contains only safe characters
         if token.is_empty() {
             return None;
         }
-        
+
         // Token should be alphanumeric, dash, underscore (base64url-like)
-        if !token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '=') {
+        if !token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '=')
+        {
             return None;
         }
-        
+
         Some(token.to_string())
     } else {
         // Cookie mode
@@ -299,18 +341,28 @@ async fn require_role_with_state<B>(
     let ctx = match ctx_opt {
         Some(c) => c,
         None => {
-            return Err(AppError::new(StatusCode::UNAUTHORIZED, "not_authenticated", "Authentication required."));
+            return Err(AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "not_authenticated",
+                "Authentication required.",
+            ));
         }
     };
     if ctx.role != role {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden.",
+        ));
     }
     // CDC Step22: roles requiring MFA must have MFA enrolled.
     if role_requires_mfa(&state.cfg.security, &ctx.role) && !ctx.mfa_enabled {
-        return Err(
-            AppError::new(StatusCode::LOCKED, "mfa_enroll_required", "MFA enrollment required.")
-                .with_details(json!({"next":"setup"})),
-        );
+        return Err(AppError::new(
+            StatusCode::LOCKED,
+            "mfa_enroll_required",
+            "MFA enrollment required.",
+        )
+        .with_details(json!({"next":"setup"})));
     }
     req.extensions_mut().insert(ctx);
     Ok(next.run(req).await)
@@ -339,7 +391,13 @@ pub async fn csrf_check<B>(
         .extensions()
         .get::<AuthContext>()
         .cloned()
-        .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "not_authenticated", "Authentication required."))?;
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "not_authenticated",
+                "Authentication required.",
+            )
+        })?;
 
     let header_name = state.cfg.security.csrf_header_name.as_str();
     let token = req
@@ -348,7 +406,11 @@ pub async fn csrf_check<B>(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if !crate::crypto::ct_compare::ct_eq_str(token, &ctx.csrf_token) {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "csrf_failed", "CSRF token missing or invalid."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "csrf_failed",
+            "CSRF token missing or invalid.",
+        ));
     }
     Ok(next.run(req).await)
 }
@@ -411,7 +473,11 @@ async fn unified_login(
     let (user_id, pw_hash, role_s, mfa_enabled_i64, disabled_i64) = match row {
         Some(r) => r,
         None => {
-            return Err(AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid credentials."));
+            return Err(AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_credentials",
+                "Invalid credentials.",
+            ));
         }
     };
 
@@ -420,26 +486,47 @@ async fn unified_login(
         "grader" => Role::Grader,
         _ => Role::Student,
     };
-    
+
     if disabled_i64 != 0 {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "disabled", "Account disabled."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "disabled",
+            "Account disabled.",
+        ));
     }
     if !verify_password(&pw_hash, &body.password) {
-        return Err(AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid credentials."));
+        return Err(AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "Invalid credentials.",
+        ));
     }
 
     // CDC Step22: MFA enforcement is role-driven by config (security.mfa_required_for_roles).
     if role_requires_mfa(&state.cfg.security, &role) {
-        let next = if mfa_enabled_i64 != 0 { "verify" } else { "setup" };
-        let (pre_session_id, csrf_token) =
-            create_pre_mfa_session(&mut conn, user_id, role.clone(), state.cfg.security.mfa_pre_session_ttl_minutes, state.cfg.security.single_session_per_user).map_err(internal_err)?;
+        let next = if mfa_enabled_i64 != 0 {
+            "verify"
+        } else {
+            "setup"
+        };
+        let (pre_session_id, csrf_token) = create_pre_mfa_session(
+            &mut conn,
+            user_id,
+            role.clone(),
+            state.cfg.security.mfa_pre_session_ttl_minutes,
+            state.cfg.security.single_session_per_user,
+        )
+        .map_err(internal_err)?;
 
         let mut headers = HeaderMap::new();
         if state.cfg.security.auth_mode == "cookie" {
             let max_age_s = (state.cfg.security.mfa_pre_session_ttl_minutes as i64) * 60;
             let mut cookie = format!(
                 "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
-                state.cfg.security.cookie_name, pre_session_id, state.cfg.security.cookie_same_site, max_age_s
+                state.cfg.security.cookie_name,
+                pre_session_id,
+                state.cfg.security.cookie_same_site,
+                max_age_s
             );
             if state.cfg.security.cookie_secure {
                 cookie.push_str("; Secure");
@@ -461,15 +548,23 @@ async fn unified_login(
         return Ok((headers, Json(resp)));
     }
 
-    let (session_id, csrf_token) = create_session(&mut conn, user_id, state.cfg.security.session_ttl_minutes, state.cfg.security.single_session_per_user)
-        .map_err(internal_err)?;
+    let (session_id, csrf_token) = create_session(
+        &mut conn,
+        user_id,
+        state.cfg.security.session_ttl_minutes,
+        state.cfg.security.single_session_per_user,
+    )
+    .map_err(internal_err)?;
 
     let mut headers = HeaderMap::new();
     if state.cfg.security.auth_mode == "cookie" {
         let max_age_s = (state.cfg.security.session_ttl_minutes as i64) * 60;
         let mut cookie = format!(
             "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
-            state.cfg.security.cookie_name, session_id, state.cfg.security.cookie_same_site, max_age_s
+            state.cfg.security.cookie_name,
+            session_id,
+            state.cfg.security.cookie_same_site,
+            max_age_s
         );
         if state.cfg.security.cookie_secure {
             cookie.push_str("; Secure");
@@ -509,7 +604,11 @@ async fn login_with_role(
     let (user_id, pw_hash, role_s, mfa_enabled_i64, disabled_i64) = match row {
         Some(r) => r,
         None => {
-            return Err(AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid credentials."));
+            return Err(AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_credentials",
+                "Invalid credentials.",
+            ));
         }
     };
 
@@ -519,27 +618,52 @@ async fn login_with_role(
         _ => Role::Student,
     };
     if role != expected_role {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden.",
+        ));
     }
     if disabled_i64 != 0 {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "disabled", "Account disabled."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "disabled",
+            "Account disabled.",
+        ));
     }
     if !verify_password(&pw_hash, &body.password) {
-        return Err(AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid credentials."));
+        return Err(AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "Invalid credentials.",
+        ));
     }
 
     // CDC Step22: MFA enforcement is role-driven by config (security.mfa_required_for_roles).
     if role_requires_mfa(&state.cfg.security, &role) {
-        let next = if mfa_enabled_i64 != 0 { "verify" } else { "setup" };
-        let (pre_session_id, csrf_token) =
-            create_pre_mfa_session(&mut conn, user_id, role.clone(), state.cfg.security.mfa_pre_session_ttl_minutes, state.cfg.security.single_session_per_user).map_err(internal_err)?;
+        let next = if mfa_enabled_i64 != 0 {
+            "verify"
+        } else {
+            "setup"
+        };
+        let (pre_session_id, csrf_token) = create_pre_mfa_session(
+            &mut conn,
+            user_id,
+            role.clone(),
+            state.cfg.security.mfa_pre_session_ttl_minutes,
+            state.cfg.security.single_session_per_user,
+        )
+        .map_err(internal_err)?;
 
         let mut headers = HeaderMap::new();
         if state.cfg.security.auth_mode == "cookie" {
             let max_age_s = (state.cfg.security.mfa_pre_session_ttl_minutes as i64) * 60;
             let mut cookie = format!(
                 "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
-                state.cfg.security.cookie_name, pre_session_id, state.cfg.security.cookie_same_site, max_age_s
+                state.cfg.security.cookie_name,
+                pre_session_id,
+                state.cfg.security.cookie_same_site,
+                max_age_s
             );
             if state.cfg.security.cookie_secure {
                 cookie.push_str("; Secure");
@@ -561,15 +685,23 @@ async fn login_with_role(
         return Ok((headers, Json(resp)));
     }
 
-    let (session_id, csrf_token) = create_session(&mut conn, user_id, state.cfg.security.session_ttl_minutes, state.cfg.security.single_session_per_user)
-        .map_err(internal_err)?;
+    let (session_id, csrf_token) = create_session(
+        &mut conn,
+        user_id,
+        state.cfg.security.session_ttl_minutes,
+        state.cfg.security.single_session_per_user,
+    )
+    .map_err(internal_err)?;
 
     let mut headers = HeaderMap::new();
     if state.cfg.security.auth_mode == "cookie" {
         let max_age_s = (state.cfg.security.session_ttl_minutes as i64) * 60;
         let mut cookie = format!(
             "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
-            state.cfg.security.cookie_name, session_id, state.cfg.security.cookie_same_site, max_age_s
+            state.cfg.security.cookie_name,
+            session_id,
+            state.cfg.security.cookie_same_site,
+            max_age_s
         );
         if state.cfg.security.cookie_secure {
             cookie.push_str("; Secure");
@@ -595,9 +727,13 @@ pub async fn get_me(
     State(_state): State<crate::state::AppState>,
     ctx_opt: Option<axum::extract::Extension<AuthContext>>,
 ) -> Result<Json<MeResponse>, AppError> {
-    let ctx = ctx_opt
-        .map(|c| c.0)
-        .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "not_authenticated", "Authentication required."))?;
+    let ctx = ctx_opt.map(|c| c.0).ok_or_else(|| {
+        AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "not_authenticated",
+            "Authentication required.",
+        )
+    })?;
 
     Ok(Json(MeResponse {
         username: ctx.username.clone(),
@@ -624,7 +760,10 @@ pub async fn post_logout(
 
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let _ = conn.execute("DELETE FROM sessions WHERE session_id = ?1", params![sid]);
-    let _ = conn.execute("DELETE FROM pre_mfa_sessions WHERE pre_session_id = ?1", params![sid]);
+    let _ = conn.execute(
+        "DELETE FROM pre_mfa_sessions WHERE pre_session_id = ?1",
+        params![sid],
+    );
     Ok(Json(crate::models::OkResponse { ok: true }))
 }
 
@@ -648,21 +787,26 @@ pub fn verify_password(pw_hash: &str, password: &str) -> bool {
     // Always parse a dummy hash to maintain constant time
     // This prevents timing attacks based on hash validity
     let dummy_hash = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    
+
     let (parsed, is_valid_hash) = match PasswordHash::new(pw_hash) {
         Ok(p) => (p, true),
         Err(_) => (PasswordHash::new(dummy_hash).unwrap(), false),
     };
-    
+
     let verify_result = Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok();
-    
+
     // Constant-time AND: both must be true
     is_valid_hash & verify_result
 }
 
-pub(crate) fn create_session(conn: &mut rusqlite::Connection, user_id: i64, ttl_minutes: u64, single_session_per_user: bool) -> anyhow::Result<(String, String)> {
+pub(crate) fn create_session(
+    conn: &mut rusqlite::Connection,
+    user_id: i64,
+    ttl_minutes: u64,
+    single_session_per_user: bool,
+) -> anyhow::Result<(String, String)> {
     let sid = generate_secure_token()?;
     let session_id = b64url_encode(&sid);
 
@@ -675,7 +819,10 @@ pub(crate) fn create_session(conn: &mut rusqlite::Connection, user_id: i64, ttl_
     // CDC: single active session per account (configurable, default true)
     if single_session_per_user {
         conn.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])?;
-        conn.execute("DELETE FROM pre_mfa_sessions WHERE user_id = ?1", params![user_id])?;
+        conn.execute(
+            "DELETE FROM pre_mfa_sessions WHERE user_id = ?1",
+            params![user_id],
+        )?;
     }
 
     conn.execute(
@@ -687,8 +834,12 @@ pub(crate) fn create_session(conn: &mut rusqlite::Connection, user_id: i64, ttl_
 }
 
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
-        .with_details(json!({"hint":"see server logs"}))
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
+    .with_details(json!({"hint":"see server logs"}))
 }
 
 pub(crate) fn create_pre_mfa_session(
@@ -710,7 +861,10 @@ pub(crate) fn create_pre_mfa_session(
     // Single active session per account: drop any existing sessions (including pre-MFA).
     if single_session_per_user {
         conn.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])?;
-        conn.execute("DELETE FROM pre_mfa_sessions WHERE user_id = ?1", params![user_id])?;
+        conn.execute(
+            "DELETE FROM pre_mfa_sessions WHERE user_id = ?1",
+            params![user_id],
+        )?;
     }
 
     conn.execute(
@@ -749,7 +903,7 @@ pub async fn setup_first_admin(
     Json(body): Json<crate::models::SetupAdminRequest>,
 ) -> Result<(HeaderMap, Json<LoginResponse>), AppError> {
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    
+
     // Check that no users exist
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
@@ -763,21 +917,34 @@ pub async fn setup_first_admin(
         ));
     }
 
-    // Validate email format (basic check)
-    if body.email.is_empty() || !body.email.contains('@') || body.email.starts_with('@') || body.email.ends_with('@') {
+    // Validate username
+    let username = body.username.trim();
+
+    if username.len() < 3 {
         return Err(AppError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_email",
-            "Invalid email format.",
+            "invalid_username",
+            "Username must be at least 3 characters.",
         ));
     }
-    
-    let email_parts: Vec<&str> = body.email.split('@').collect();
-    if email_parts.len() != 2 || email_parts[0].is_empty() || email_parts[1].is_empty() || !email_parts[1].contains('.') {
+
+    if username.len() > 32 {
         return Err(AppError::new(
             StatusCode::BAD_REQUEST,
-            "invalid_email",
-            "Invalid email format.",
+            "invalid_username",
+            "Username must not exceed 32 characters.",
+        ));
+    }
+
+    // Validate username characters (alphanumeric, underscore, hyphen)
+    if !username
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_username",
+            "Username can only contain letters, numbers, underscores, and hyphens.",
         ));
     }
 
@@ -793,21 +960,22 @@ pub async fn setup_first_admin(
     // Hash password
     let pw_hash = hash_password(&body.password).map_err(internal_err)?;
 
-    // Generate username from email (email validation above ensures this is valid)
-    let username_candidate = body.email.split('@').next().unwrap();
-    
     // Check if username already exists (defensive, should not happen on first setup)
     let existing_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM users WHERE username=?1", params![username_candidate], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM users WHERE username=?1",
+            params![username],
+            |r| r.get(0),
+        )
         .map_err(internal_err)?;
-    
-    let username = if existing_count > 0 {
-        // Append random suffix to avoid collision
-        let suffix_token = generate_secure_token().map_err(internal_err)?;
-        format!("{}_{}", username_candidate, b64url_encode(&suffix_token[0..4]))
-    } else {
-        username_candidate.to_string()
-    };
+
+    if existing_count > 0 {
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "username_exists",
+            "Username already exists.",
+        ));
+    }
 
     // Generate unique user_storage_ns
     let ns_token = generate_secure_token().map_err(internal_err)?;
@@ -815,25 +983,33 @@ pub async fn setup_first_admin(
 
     let now = now_ms();
 
-    // Create admin user
+    // Create admin user (email can be NULL since SMTP is not configured yet)
     let user_id = conn
         .query_row(
-            "INSERT INTO users(username, email, role, pw_hash, user_storage_ns, created_at_ms, disabled) VALUES(?1,?2,'admin',?3,?4,?5,0) RETURNING user_id",
-            params![username, body.email, pw_hash, user_storage_ns, now],
+            "INSERT INTO users(username, email, role, pw_hash, user_storage_ns, created_at_ms, disabled) VALUES(?1,NULL,'admin',?2,?3,?4,0) RETURNING user_id",
+            params![username, pw_hash, user_storage_ns, now],
             |r| r.get::<_, i64>(0),
         )
         .map_err(internal_err)?;
 
     // Create session
-    let (session_id, csrf_token) = create_session(&mut conn, user_id, state.cfg.security.session_ttl_minutes, state.cfg.security.single_session_per_user)
-        .map_err(internal_err)?;
+    let (session_id, csrf_token) = create_session(
+        &mut conn,
+        user_id,
+        state.cfg.security.session_ttl_minutes,
+        state.cfg.security.single_session_per_user,
+    )
+    .map_err(internal_err)?;
 
     let mut headers = HeaderMap::new();
     if state.cfg.security.auth_mode == "cookie" {
         let max_age_s = (state.cfg.security.session_ttl_minutes as i64) * 60;
         let mut cookie = format!(
             "{}={}; Path=/; HttpOnly; SameSite={}; Max-Age={}",
-            state.cfg.security.cookie_name, session_id, state.cfg.security.cookie_same_site, max_age_s
+            state.cfg.security.cookie_name,
+            session_id,
+            state.cfg.security.cookie_same_site,
+            max_age_s
         );
         if state.cfg.security.cookie_secure {
             cookie.push_str("; Secure");
@@ -855,5 +1031,3 @@ pub async fn setup_first_admin(
 
     Ok((headers, Json(resp)))
 }
-
-

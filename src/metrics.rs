@@ -5,23 +5,40 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// NOTE: No high-cardinality labels are allowed. All labels here are low-cardinality and stable.
-const HTTP_BUCKETS: [f64; 11] = [0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12, 0.18, 0.22, 0.5, 1.0];
+const HTTP_BUCKETS: [f64; 11] = [
+    0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12, 0.18, 0.22, 0.5, 1.0,
+];
 const DB_BUCKETS: [f64; 10] = [0.001, 0.002, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2];
 
 const LOCKDOWN_REASONS: [&'static str; 2] = ["offline_continuous", "offline_budget"];
-const IDEMPOTENCY_ROUTES: [&'static str; 5] = ["/exam/heartbeat", "/exam/unlock_window", "/exam/autosave", "/exam/submit", "/exam/seal"];
+const IDEMPOTENCY_ROUTES: [&'static str; 5] = [
+    "/exam/heartbeat",
+    "/exam/unlock_window",
+    "/exam/autosave",
+    "/exam/submit",
+    "/exam/seal",
+];
 const SUBMIT_RESULTS: [&'static str; 3] = ["ok", "replayed", "rejected"];
-const DB_KINDS: [&'static str; 7] = ["autosave", "submit", "unlock", "heartbeat", "seal", "audit", "idempotency"];
+const DB_KINDS: [&'static str; 7] = [
+    "autosave",
+    "submit",
+    "unlock",
+    "heartbeat",
+    "seal",
+    "audit",
+    "idempotency",
+];
 const DB_OUTCOMES: [&'static str; 2] = ["ok", "err"];
-
 
 // ---------------- Autosave group-commit metrics (Step26c) ----------------
 //
 // NOTE: No high-cardinality labels. These are global series.
 
-const AUTOSAVE_GC_BATCH_SIZE_BUCKETS: [f64; 9] = [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 150.0, 200.0];
+const AUTOSAVE_GC_BATCH_SIZE_BUCKETS: [f64; 9] =
+    [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 150.0, 200.0];
 // Milliseconds buckets for the group-commit transaction.
-const AUTOSAVE_GC_BATCH_TX_MS_BUCKETS: [f64; 10] = [1.0, 2.0, 5.0, 10.0, 15.0, 25.0, 50.0, 100.0, 200.0, 500.0];
+const AUTOSAVE_GC_BATCH_TX_MS_BUCKETS: [f64; 10] =
+    [1.0, 2.0, 5.0, 10.0, 15.0, 25.0, 50.0, 100.0, 200.0, 500.0];
 
 static AUTOSAVE_GC_ENQUEUED_TOTAL: AtomicU64 = AtomicU64::new(0);
 static AUTOSAVE_GC_REJECTED_FULL_TOTAL: AtomicU64 = AtomicU64::new(0);
@@ -37,12 +54,13 @@ static AUTOSAVE_GC_QUEUE_DEPTH: OnceLock<std::sync::atomic::AtomicI64> = OnceLoc
 static OVERLOAD_DEGRADED_STATE: AtomicU64 = AtomicU64::new(0);
 static OVERLOAD_REJECTED_NONCRITICAL_TOTAL: AtomicU64 = AtomicU64::new(0);
 
-
 fn autosave_gc_batch_size() -> &'static Mutex<Histogram> {
-    AUTOSAVE_GC_BATCH_SIZE.get_or_init(|| Mutex::new(Histogram::new(AUTOSAVE_GC_BATCH_SIZE_BUCKETS.len())))
+    AUTOSAVE_GC_BATCH_SIZE
+        .get_or_init(|| Mutex::new(Histogram::new(AUTOSAVE_GC_BATCH_SIZE_BUCKETS.len())))
 }
 fn autosave_gc_batch_tx_ms() -> &'static Mutex<Histogram> {
-    AUTOSAVE_GC_BATCH_TX_MS.get_or_init(|| Mutex::new(Histogram::new(AUTOSAVE_GC_BATCH_TX_MS_BUCKETS.len())))
+    AUTOSAVE_GC_BATCH_TX_MS
+        .get_or_init(|| Mutex::new(Histogram::new(AUTOSAVE_GC_BATCH_TX_MS_BUCKETS.len())))
 }
 fn autosave_gc_queue_depth() -> &'static std::sync::atomic::AtomicI64 {
     AUTOSAVE_GC_QUEUE_DEPTH.get_or_init(|| std::sync::atomic::AtomicI64::new(0))
@@ -125,8 +143,10 @@ impl Histogram {
 
 // ---------------- HTTP middleware metrics ----------------
 
-static HTTP_REQS_TOTAL: OnceLock<Mutex<HashMap<(&'static str, &'static str, &'static str), u64>>> = OnceLock::new();
-static HTTP_REQ_DUR: OnceLock<Mutex<HashMap<(&'static str, &'static str), Histogram>>> = OnceLock::new();
+static HTTP_REQS_TOTAL: OnceLock<Mutex<HashMap<(&'static str, &'static str, &'static str), u64>>> =
+    OnceLock::new();
+static HTTP_REQ_DUR: OnceLock<Mutex<HashMap<(&'static str, &'static str), Histogram>>> =
+    OnceLock::new();
 
 fn http_reqs_total() -> &'static Mutex<HashMap<(&'static str, &'static str, &'static str), u64>> {
     HTTP_REQS_TOTAL.get_or_init(|| Mutex::new(HashMap::new()))
@@ -134,7 +154,6 @@ fn http_reqs_total() -> &'static Mutex<HashMap<(&'static str, &'static str, &'st
 fn http_req_dur() -> &'static Mutex<HashMap<(&'static str, &'static str), Histogram>> {
     HTTP_REQ_DUR.get_or_init(|| Mutex::new(HashMap::new()))
 }
-
 
 // Overload metrics (Step29)
 pub fn set_overload_degraded_state(on: bool) {
@@ -152,7 +171,9 @@ pub fn inc_http_request(method: &'static str, route: &'static str, status_class:
 
 pub fn observe_http_request_duration(method: &'static str, route: &'static str, seconds: f64) {
     let mut g = http_req_dur().lock().unwrap();
-    let h = g.entry((method, route)).or_insert_with(|| Histogram::new(HTTP_BUCKETS.len()));
+    let h = g
+        .entry((method, route))
+        .or_insert_with(|| Histogram::new(HTTP_BUCKETS.len()));
     h.observe(&HTTP_BUCKETS, seconds);
 }
 
@@ -208,7 +229,9 @@ pub fn inc_db_tx_total(kind: &'static str, outcome: &'static str) {
 
 pub fn observe_db_tx_duration(kind: &'static str, seconds: f64) {
     let mut g = db_tx_dur().lock().unwrap();
-    let h = g.entry(kind).or_insert_with(|| Histogram::new(DB_BUCKETS.len()));
+    let h = g
+        .entry(kind)
+        .or_insert_with(|| Histogram::new(DB_BUCKETS.len()));
     h.observe(&DB_BUCKETS, seconds);
 }
 
@@ -240,15 +263,12 @@ pub fn observe_endpoint_ms(endpoint: &'static str, ms: u64) {
 // ---------------- Prometheus exposition ----------------
 
 fn esc(s: &str) -> String {
-    s.replace('\\', r"\\").replace('"', r#"\""#).replace('\n', r"\n")
+    s.replace('\\', r"\\")
+        .replace('"', r#"\""#)
+        .replace('\n', r"\n")
 }
 
-fn write_counter_labeled(
-    out: &mut String,
-    name: &str,
-    labels: &[(&str, &str)],
-    value: u64,
-) {
+fn write_counter_labeled(out: &mut String, name: &str, labels: &[(&str, &str)], value: u64) {
     out.push_str(name);
     if !labels.is_empty() {
         out.push('{');
@@ -391,12 +411,17 @@ pub fn render_prometheus_text() -> String {
     }
 
     // Exam metrics
-        out.push_str("# TYPE qcm_exam_lockdown_total counter\n");
+    out.push_str("# TYPE qcm_exam_lockdown_total counter\n");
     {
         let g = lockdown_total().lock().unwrap();
         for reason in LOCKDOWN_REASONS {
             let v = g.get(reason).copied().unwrap_or(0);
-            write_counter_labeled(&mut out, "qcm_exam_lockdown_total", &[("reason", reason)], v);
+            write_counter_labeled(
+                &mut out,
+                "qcm_exam_lockdown_total",
+                &[("reason", reason)],
+                v,
+            );
         }
     }
 
@@ -405,11 +430,16 @@ pub fn render_prometheus_text() -> String {
         let g = idempo_hits_total().lock().unwrap();
         for route in IDEMPOTENCY_ROUTES {
             let v = g.get(route).copied().unwrap_or(0);
-            write_counter_labeled(&mut out, "qcm_exam_idempotency_hits_total", &[("route", route)], v);
+            write_counter_labeled(
+                &mut out,
+                "qcm_exam_idempotency_hits_total",
+                &[("route", route)],
+                v,
+            );
         }
     }
 
-out.push_str("# TYPE qcm_exam_unlock_grants_total counter\n");
+    out.push_str("# TYPE qcm_exam_unlock_grants_total counter\n");
     write_counter_labeled(
         &mut out,
         "qcm_exam_unlock_grants_total",
@@ -417,7 +447,7 @@ out.push_str("# TYPE qcm_exam_unlock_grants_total counter\n");
         UNLOCK_GRANTS_TOTAL.load(Ordering::Relaxed),
     );
 
-        out.push_str("# TYPE qcm_exam_submit_total counter\n");
+    out.push_str("# TYPE qcm_exam_submit_total counter\n");
     {
         let g = submit_total().lock().unwrap();
         for result in SUBMIT_RESULTS {
@@ -426,8 +456,8 @@ out.push_str("# TYPE qcm_exam_unlock_grants_total counter\n");
         }
     }
 
-// DB tx metrics
-        out.push_str("# TYPE qcm_db_tx_total counter\n");
+    // DB tx metrics
+    out.push_str("# TYPE qcm_db_tx_total counter\n");
     {
         let g = db_tx_total().lock().unwrap();
         for kind in DB_KINDS {
@@ -468,7 +498,6 @@ out.push_str("# TYPE qcm_exam_unlock_grants_total counter\n");
             }
         }
     }
-
 
     // Autosave group-commit metrics
     out.push_str("# TYPE qcm_autosave_gc_enqueued_total counter\n");
@@ -526,22 +555,20 @@ out.push_str("# TYPE qcm_exam_unlock_grants_total counter\n");
         autosave_gc_queue_depth().load(std::sync::atomic::Ordering::Relaxed)
     ));
 
+    // Overload / degraded-mode
+    out.push_str("# TYPE qcm_overload_degraded_state gauge\n");
+    out.push_str(&format!(
+        "qcm_overload_degraded_state {}\n",
+        OVERLOAD_DEGRADED_STATE.load(Ordering::Relaxed)
+    ));
 
-// Overload / degraded-mode
-out.push_str("# TYPE qcm_overload_degraded_state gauge\n");
-out.push_str(&format!(
-    "qcm_overload_degraded_state {}\n",
-    OVERLOAD_DEGRADED_STATE.load(Ordering::Relaxed)
-));
+    out.push_str("# TYPE qcm_overload_rejected_noncritical_total counter\n");
+    out.push_str(&format!(
+        "qcm_overload_rejected_noncritical_total {}\n",
+        OVERLOAD_REJECTED_NONCRITICAL_TOTAL.load(Ordering::Relaxed)
+    ));
 
-out.push_str("# TYPE qcm_overload_rejected_noncritical_total counter\n");
-out.push_str(&format!(
-    "qcm_overload_rejected_noncritical_total {}\n",
-    OVERLOAD_REJECTED_NONCRITICAL_TOTAL.load(Ordering::Relaxed)
-));
-
-
-// Legacy
+    // Legacy
     out.push_str("# TYPE qcm_endpoint_count counter\n");
     out.push_str("# TYPE qcm_endpoint_sum_ms counter\n");
     out.push_str("# TYPE qcm_endpoint_max_ms gauge\n");
@@ -549,23 +576,51 @@ out.push_str(&format!(
         let g = map_endpoint().lock().unwrap();
         for (k, a) in g.iter() {
             write_counter_labeled(&mut out, "qcm_endpoint_count", &[("endpoint", k)], a.count);
-            write_counter_labeled(&mut out, "qcm_endpoint_sum_ms", &[("endpoint", k)], a.sum_ms);
-            write_counter_labeled(&mut out, "qcm_endpoint_max_ms", &[("endpoint", k)], a.max_ms);
+            write_counter_labeled(
+                &mut out,
+                "qcm_endpoint_sum_ms",
+                &[("endpoint", k)],
+                a.sum_ms,
+            );
+            write_counter_labeled(
+                &mut out,
+                "qcm_endpoint_max_ms",
+                &[("endpoint", k)],
+                a.max_ms,
+            );
         }
     }
 
     // Native primitives usage proof (low-cardinality, stable labels).
     out.push_str("# TYPE qcm_native_ct_eq_32_calls_total counter\n");
-    let native_c = if cfg!(feature = "native_c") { "on" } else { "off" };
-    let native_asm = if cfg!(all(feature = "native_asm", target_arch = "x86_64")) { "on" } else { "off" };
+    let native_c = if cfg!(feature = "native_c") {
+        "on"
+    } else {
+        "off"
+    };
+    let native_asm = if cfg!(all(feature = "native_asm", target_arch = "x86_64")) {
+        "on"
+    } else {
+        "off"
+    };
     let calls = crate::native::ct_eq_32_calls_total();
-    out.push_str(&format!("qcm_native_ct_eq_32_calls_total{{native_c=\"{}\",native_asm=\"{}\"}} {}\n", native_c, native_asm, calls));
+    out.push_str(&format!(
+        "qcm_native_ct_eq_32_calls_total{{native_c=\"{}\",native_asm=\"{}\"}} {}\n",
+        native_c, native_asm, calls
+    ));
 
-// EXPK native extraction usage proof.
-out.push_str("# TYPE qcm_native_expk_extract_calls_total counter\n");
-let native_c2 = if cfg!(feature = "native_c") { "on" } else { "off" };
-let expk_calls = crate::native::expk_extract_calls_total();
-    out.push_str(&format!("qcm_native_expk_extract_calls_total{{native_c=\"{}\"}} {}\n", native_c2, expk_calls));
+    // EXPK native extraction usage proof.
+    out.push_str("# TYPE qcm_native_expk_extract_calls_total counter\n");
+    let native_c2 = if cfg!(feature = "native_c") {
+        "on"
+    } else {
+        "off"
+    };
+    let expk_calls = crate::native::expk_extract_calls_total();
+    out.push_str(&format!(
+        "qcm_native_expk_extract_calls_total{{native_c=\"{}\"}} {}\n",
+        native_c2, expk_calls
+    ));
 
     out
 }

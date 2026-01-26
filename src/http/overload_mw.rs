@@ -1,12 +1,12 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::middleware::Next;
-use axum::response::Response;
 use axum::response::IntoResponse;
+use axum::response::Response;
 use std::sync::atomic::Ordering;
 
 use crate::error::AppError;
-use crate::overload::{RouteClass, OverloadDecision};
+use crate::overload::{OverloadDecision, RouteClass};
 
 pub async fn overload_middleware(
     axum::extract::State(state): axum::extract::State<crate::state::AppState>,
@@ -32,7 +32,6 @@ pub async fn overload_middleware(
         Err(decision) => reject(decision, class, &path),
     }
 }
-
 
 fn reject(decision: OverloadDecision, class: RouteClass, path: &str) -> Response {
     // Requirements (Step29): non-critical => 503 + Retry-After, JSON stable.
