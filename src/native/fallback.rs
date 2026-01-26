@@ -43,13 +43,22 @@ pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 }
 
 fn read_le_u16(buf: &[u8], off: usize) -> Option<u16> {
-    if off + 2 > buf.len() { return None; }
+    if off + 2 > buf.len() {
+        return None;
+    }
     Some(u16::from_le_bytes([buf[off], buf[off + 1]]))
 }
 
 fn read_le_u32(buf: &[u8], off: usize) -> Option<u32> {
-    if off + 4 > buf.len() { return None; }
-    Some(u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]))
+    if off + 4 > buf.len() {
+        return None;
+    }
+    Some(u32::from_le_bytes([
+        buf[off],
+        buf[off + 1],
+        buf[off + 2],
+        buf[off + 3],
+    ]))
 }
 
 pub fn expk_extract_block(pack: &[u8], idx: u32) -> Result<ExpkBlockRef, ExpkErrorKind> {
@@ -76,7 +85,9 @@ pub fn expk_extract_block(pack: &[u8], idx: u32) -> Result<ExpkBlockRef, ExpkErr
         return Err(ExpkErrorKind::OutOfRange);
     }
 
-    let manifest_end = off.checked_add(manifest_len).ok_or(ExpkErrorKind::Malformed)?;
+    let manifest_end = off
+        .checked_add(manifest_len)
+        .ok_or(ExpkErrorKind::Malformed)?;
     if manifest_end > pack.len() {
         return Err(ExpkErrorKind::Malformed);
     }
@@ -100,7 +111,11 @@ pub fn expk_extract_block(pack: &[u8], idx: u32) -> Result<ExpkBlockRef, ExpkErr
         }
 
         if i == idx {
-            return Ok(ExpkBlockRef { nonce, ct_off, ct_len });
+            return Ok(ExpkBlockRef {
+                nonce,
+                ct_off,
+                ct_len,
+            });
         }
 
         off = ct_end;

@@ -1,4 +1,3 @@
-
 use crate::error::AppError;
 use axum::http::StatusCode;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -34,7 +33,13 @@ where
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
         )
         .optional()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_read", format!("DB read failed: {}", e)))?
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_read",
+                format!("DB read failed: {}", e),
+            )
+        })?
     {
         crate::metrics::inc_exam_idempotency_hit(route_label);
         let body: T = serde_json::from_str(&response_json).map_err(|_| {
@@ -114,7 +119,6 @@ where
     })
 }
 
-
 /// Step26: read-only idempotency fast-path (no transaction).
 ///
 /// Returns Some(status, body) if the (attempt_id, request_id) was seen before.
@@ -134,7 +138,13 @@ where
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
         )
         .optional()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_read", format!("DB read failed: {}", e)))?
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_read",
+                format!("DB read failed: {}", e),
+            )
+        })?
     {
         crate::metrics::inc_exam_idempotency_hit(route_label);
         let body: T = serde_json::from_str(&response_json).map_err(|_| {
@@ -166,7 +176,13 @@ where
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
         )
         .optional()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_read", format!("DB read failed: {}", e)))?
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_read",
+                format!("DB read failed: {}", e),
+            )
+        })?
     {
         crate::metrics::inc_exam_idempotency_hit(route_label);
         let body: T = serde_json::from_str(&response_json).map_err(|_| {

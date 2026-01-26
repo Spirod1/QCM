@@ -1,13 +1,13 @@
 use crate::error::AppError;
 use crate::models::Role;
+use crate::sso::common::{create_sso_session, log_sso_event, provision_sso_user, SsoUserData};
 use crate::state::AppState;
-use crate::sso::common::{SsoUserData, provision_sso_user, create_sso_session, log_sso_event};
 use axum::{
     extract::{Path, State},
+    http::StatusCode,
     response::Json,
     routing::post,
     Router,
-    http::StatusCode,
 };
 use ldap3::{LdapConnAsync, Scope, SearchEntry};
 use serde::{Deserialize, Serialize};
@@ -71,12 +71,16 @@ pub async fn authenticate_ldap(
     password: &str,
 ) -> Result<LdapUser, AppError> {
     // Connect to LDAP server
-    let (conn, mut ldap) = LdapConnAsync::new(&config.server_url)
-        .await
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "ldap_connection_failed", "Failed to connect to LDAP server"))?;
-    
+    let (conn, mut ldap) = LdapConnAsync::new(&config.server_url).await.map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "ldap_connection_failed",
+            "Failed to connect to LDAP server",
+        )
+    })?;
+
     ldap3::drive!(conn);
-    
+
     // STARTTLS if configured
     // Note: start_tls may not be available in all ldap3 versions
     // For production, ensure ldap3 version supports TLS or use ldaps:// URL
@@ -85,16 +89,28 @@ pub async fn authenticate_ldap(
     //         .await
     //         .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "tls_failed", "Failed to start TLS"))?;
     // }
-    
+
     // Bind with service account if configured
     if let (Some(bind_dn), Some(bind_pw)) = (&config.bind_dn, &config.bind_password) {
         ldap.simple_bind(bind_dn, bind_pw)
             .await
-            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bind_failed", "Service account bind failed"))?
+            .map_err(|_| {
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "bind_failed",
+                    "Service account bind failed",
+                )
+            })?
             .success()
-            .map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid service credentials"))?;
+            .map_err(|_| {
+                AppError::new(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_credentials",
+                    "Invalid service credentials",
+                )
+            })?;
     }
-    
+
     // Search for user
     let filter = config.user_filter.replace("{username}", username);
     let attrs = vec![
@@ -103,64 +119,96 @@ pub async fn authenticate_ldap(
         config.attribute_mapping.display_name.as_str(),
         "dn",
     ];
-    
-    let (rs, _res) = ldap.search(
-        &config.base_dn,
-        Scope::Subtree,
-        &filter,
-        attrs,
-    )
-    .await
-    .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "search_failed", "LDAP search failed"))?
-    .success()
-    .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "search_failed", "LDAP search failed"))?;
-    
-    let entries: Vec<SearchEntry> = rs.into_iter()
-        .map(SearchEntry::construct)
-        .collect();
-    
+
+    let (rs, _res) = ldap
+        .search(&config.base_dn, Scope::Subtree, &filter, attrs)
+        .await
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "search_failed",
+                "LDAP search failed",
+            )
+        })?
+        .success()
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "search_failed",
+                "LDAP search failed",
+            )
+        })?;
+
+    let entries: Vec<SearchEntry> = rs.into_iter().map(SearchEntry::construct).collect();
+
     if entries.is_empty() {
-        return Err(AppError::new(StatusCode::UNAUTHORIZED, "user_not_found", "User not found"));
+        return Err(AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "user_not_found",
+            "User not found",
+        ));
     }
-    
+
     let entry = &entries[0];
     let user_dn = &entry.dn;
-    
+
     // Bind with user credentials to verify password
-    let (conn2, mut ldap2) = LdapConnAsync::new(&config.server_url)
-        .await
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "ldap_connection_failed", "Failed to connect to LDAP server"))?;
-    
+    let (conn2, mut ldap2) = LdapConnAsync::new(&config.server_url).await.map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "ldap_connection_failed",
+            "Failed to connect to LDAP server",
+        )
+    })?;
+
     ldap3::drive!(conn2);
-    
+
     // if config.use_starttls {
     //     ldap2.start_tls()
     //         .await
     //         .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "tls_failed", "Failed to start TLS"))?;
     // }
-    
-    ldap2.simple_bind(user_dn, password)
+
+    ldap2
+        .simple_bind(user_dn, password)
         .await
-        .map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "bind_failed", "Authentication failed"))?
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "bind_failed",
+                "Authentication failed",
+            )
+        })?
         .success()
-        .map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "Invalid credentials"))?;
-    
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_credentials",
+                "Invalid credentials",
+            )
+        })?;
+
     // Extract attributes
-    let uid = get_first_attr(&entry, &config.attribute_mapping.uid)
-        .ok_or_else(|| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "missing_attribute", "Missing UID attribute"))?;
+    let uid = get_first_attr(&entry, &config.attribute_mapping.uid).ok_or_else(|| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "missing_attribute",
+            "Missing UID attribute",
+        )
+    })?;
     let email = get_first_attr(&entry, &config.attribute_mapping.email);
     let display_name = get_first_attr(&entry, &config.attribute_mapping.display_name);
-    
+
     // Determine role from groups
     let role = if let Some(group_config) = &config.group_config {
         determine_role_from_groups(&mut ldap, user_dn, group_config).await?
     } else {
         Role::Student
     };
-    
+
     ldap.unbind().await.ok();
     ldap2.unbind().await.ok();
-    
+
     Ok(LdapUser {
         uid,
         email,
@@ -177,42 +225,53 @@ async fn determine_role_from_groups(
     config: &LdapGroupConfig,
 ) -> Result<Role, AppError> {
     let filter = format!("({}={})", config.member_attribute, user_dn);
-    
-    let (rs, _) = ldap.search(
-        &config.base_dn,
-        Scope::Subtree,
-        &filter,
-        vec!["dn"],
-    )
-    .await
-    .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "group_search_failed", "Failed to search groups"))?
-    .success()
-    .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "group_search_failed", "Failed to search groups"))?;
-    
-    let user_groups: Vec<String> = rs.into_iter()
+
+    let (rs, _) = ldap
+        .search(&config.base_dn, Scope::Subtree, &filter, vec!["dn"])
+        .await
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "group_search_failed",
+                "Failed to search groups",
+            )
+        })?
+        .success()
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "group_search_failed",
+                "Failed to search groups",
+            )
+        })?;
+
+    let user_groups: Vec<String> = rs
+        .into_iter()
         .map(|e| SearchEntry::construct(e).dn)
         .collect();
-    
+
     // Check admin groups
     for admin_group in &config.admin_groups {
         if user_groups.contains(admin_group) {
             return Ok(Role::Admin);
         }
     }
-    
+
     // Check grader groups
     for grader_group in &config.grader_groups {
         if user_groups.contains(grader_group) {
             return Ok(Role::Grader);
         }
     }
-    
+
     Ok(Role::Student)
 }
 
 /// Get first attribute value from LDAP entry
 fn get_first_attr(entry: &SearchEntry, attr_name: &str) -> Option<String> {
-    entry.attrs.get(attr_name)
+    entry
+        .attrs
+        .get(attr_name)
         .and_then(|values| values.first())
         .cloned()
 }
@@ -220,19 +279,33 @@ fn get_first_attr(entry: &SearchEntry, attr_name: &str) -> Option<String> {
 /// Get LDAP config for provider
 fn get_ldap_config(state: &AppState, provider_id: &str) -> Result<LdapConfig, AppError> {
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database connection failed",
+        )
     })?;
-    
-    let config_json = conn.query_row(
-        "SELECT config_json FROM sso_providers WHERE provider_id = ?1 AND protocol = 'ldap'",
-        rusqlite::params![provider_id],
-        |row| row.get::<_, String>(0)
-    ).map_err(|_| {
-        AppError::new(StatusCode::NOT_FOUND, "provider_not_found", "LDAP provider not found")
-    })?;
-    
+
+    let config_json = conn
+        .query_row(
+            "SELECT config_json FROM sso_providers WHERE provider_id = ?1 AND protocol = 'ldap'",
+            rusqlite::params![provider_id],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::NOT_FOUND,
+                "provider_not_found",
+                "LDAP provider not found",
+            )
+        })?;
+
     serde_json::from_str(&config_json).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "config_error", "Invalid provider configuration")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "config_error",
+            "Invalid provider configuration",
+        )
     })
 }
 
@@ -243,9 +316,9 @@ async fn ldap_auth(
     Json(creds): Json<LdapCredentials>,
 ) -> Result<Json<LoginResponse>, AppError> {
     let config = get_ldap_config(&state, &provider_id)?;
-    
+
     let ldap_user = authenticate_ldap(&config, &creds.username, &creds.password).await?;
-    
+
     // Auto-provision user
     let sso_data = SsoUserData {
         external_id: ldap_user.uid.clone(),
@@ -253,15 +326,24 @@ async fn ldap_auth(
         display_name: ldap_user.display_name.clone(),
         role: ldap_user.role.clone(),
     };
-    
+
     let (user_id, username) = provision_sso_user(&state, &provider_id, &sso_data).await?;
-    
+
     // Create session
-    let session_token = create_sso_session(&state, user_id, &username, ldap_user.role.clone()).await?;
-    
+    let session_token =
+        create_sso_session(&state, user_id, &username, ldap_user.role.clone()).await?;
+
     // Audit log
-    log_sso_event(&state, &provider_id, "ldap", &ldap_user.uid, true, Some(&username)).await?;
-    
+    log_sso_event(
+        &state,
+        &provider_id,
+        "ldap",
+        &ldap_user.uid,
+        true,
+        Some(&username),
+    )
+    .await?;
+
     Ok(Json(LoginResponse {
         token: session_token,
         user_id,
@@ -270,8 +352,7 @@ async fn ldap_auth(
 }
 
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/sso/ldap/:provider_id/auth", post(ldap_auth))
+    Router::new().route("/sso/ldap/:provider_id/auth", post(ldap_auth))
 }
 
 use crate::sso::models::LDAPConfig;
@@ -299,7 +380,7 @@ impl LDAPClient {
         // 3. Search for user based on username
         // 4. Attempt to bind as that user with provided password
         // 5. Extract user attributes
-        
+
         Err(AppError::new(
             StatusCode::NOT_IMPLEMENTED,
             "ldap_not_implemented",

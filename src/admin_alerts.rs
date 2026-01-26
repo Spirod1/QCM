@@ -1,12 +1,15 @@
-use axum::{extract::{Path, State}, Json, Router};
-use axum::routing::{get, post};
-use axum::Extension;
-use serde::{Deserialize, Serialize};
-use rusqlite::params;
 use crate::error::AppError;
-use crate::models::{AuthContext, Role, OkResponse};
+use crate::models::{AuthContext, OkResponse, Role};
 use crate::state::AppState;
 use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::Extension;
+use axum::{
+    extract::{Path, State},
+    Json, Router,
+};
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdminAlert {
@@ -31,8 +34,7 @@ pub struct AlertRequest {
 }
 
 #[derive(Deserialize)]
-pub struct AckRequest {
-}
+pub struct AckRequest {}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -56,7 +58,7 @@ async fn receive_alert(
         acknowledged_by: None,
         acknowledged_at_ms: None,
     };
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "INSERT INTO admin_alerts (alert_id, attempt_id, alert_type, severity, data_json, created_at_ms, acknowledged)
@@ -70,7 +72,7 @@ async fn receive_alert(
             alert.created_at_ms
         ]
     ).map_err(internal_err)?;
-    
+
     Ok(Json(OkResponse { ok: true }))
 }
 
@@ -79,9 +81,13 @@ async fn list_alerts(
     Extension(ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<AdminAlert>>, AppError> {
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Admin role required",
+        ));
     }
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     let mut stmt = conn.prepare(
         "SELECT alert_id, attempt_id, alert_type, severity, data_json, created_at_ms, acknowledged, acknowledged_by, acknowledged_at_ms
@@ -89,26 +95,29 @@ async fn list_alerts(
          ORDER BY created_at_ms DESC
          LIMIT 500"
     ).map_err(internal_err)?;
-    
-    let alerts = stmt.query_map([], |r: &rusqlite::Row| {
-        let data_json: String = r.get(4)?;
-        let data = serde_json::from_str(&data_json).unwrap_or(serde_json::Value::Null);
-        let acknowledged: i64 = r.get(6)?;
-        
-        Ok(AdminAlert {
-            alert_id: r.get(0)?,
-            attempt_id: r.get(1)?,
-            alert_type: r.get(2)?,
-            severity: r.get(3)?,
-            data,
-            created_at_ms: r.get(5)?,
-            acknowledged: acknowledged != 0,
-            acknowledged_by: r.get(7).ok(),
-            acknowledged_at_ms: r.get(8).ok(),
+
+    let alerts = stmt
+        .query_map([], |r: &rusqlite::Row| {
+            let data_json: String = r.get(4)?;
+            let data = serde_json::from_str(&data_json).unwrap_or(serde_json::Value::Null);
+            let acknowledged: i64 = r.get(6)?;
+
+            Ok(AdminAlert {
+                alert_id: r.get(0)?,
+                attempt_id: r.get(1)?,
+                alert_type: r.get(2)?,
+                severity: r.get(3)?,
+                data,
+                created_at_ms: r.get(5)?,
+                acknowledged: acknowledged != 0,
+                acknowledged_by: r.get(7).ok(),
+                acknowledged_at_ms: r.get(8).ok(),
+            })
         })
-    }).map_err(internal_err)?
-    .collect::<Result<Vec<_>, _>>().map_err(internal_err)?;
-    
+        .map_err(internal_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(internal_err)?;
+
     Ok(Json(alerts))
 }
 
@@ -119,15 +128,19 @@ async fn acknowledge_alert(
     Json(_body): Json<AckRequest>,
 ) -> Result<Json<OkResponse>, AppError> {
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Admin role required"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Admin role required",
+        ));
     }
-    
+
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
     conn.execute(
         "UPDATE admin_alerts SET acknowledged=1, acknowledged_by=?1, acknowledged_at_ms=?2 WHERE alert_id=?3",
         params![ctx.user_id, crate::util::now_ms(), alert_id]
     ).map_err(internal_err)?;
-    
+
     Ok(Json(OkResponse { ok: true }))
 }
 
@@ -141,5 +154,9 @@ fn determine_severity(alert_type: &str) -> String {
 }
 
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error")
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error",
+    )
 }

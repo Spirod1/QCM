@@ -1,10 +1,9 @@
 //! Secure memory zeroing utilities
-//! 
+//!
 //! Ensures sensitive data is properly erased from memory,
 //! preventing compiler optimizations from removing the zeroing.
 
 #![allow(dead_code)]
-
 
 #[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
 extern "C" {
@@ -23,7 +22,7 @@ pub fn secure_zero(data: &mut [u8]) {
     if data.is_empty() {
         return;
     }
-    
+
     #[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
     {
         if std::arch::is_x86_feature_detected!("avx2") {
@@ -33,7 +32,7 @@ pub fn secure_zero(data: &mut [u8]) {
             return;
         }
     }
-    
+
     // Fallback: C implementation with volatile writes
     #[cfg(qcm_native_c_enabled)]
     {
@@ -42,7 +41,7 @@ pub fn secure_zero(data: &mut [u8]) {
         }
         return;
     }
-    
+
     // Pure Rust fallback
     #[cfg(not(qcm_native_c_enabled))]
     {
@@ -63,11 +62,11 @@ impl SecureBytes {
     pub fn new(data: Vec<u8>) -> Self {
         Self(data)
     }
-    
+
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
-    
+
     pub fn as_mut_bytes(&mut self) -> &mut [u8] {
         &mut self.0
     }

@@ -1,5 +1,5 @@
 //! Input validation utilities
-//! 
+//!
 //! Provides defense-in-depth validation for user inputs.
 //! While the database layer uses parameterized queries to prevent SQL injection,
 //! these validators add an extra layer of protection.
@@ -19,7 +19,7 @@ impl ValidationError {
 }
 
 /// Validate an identifier string
-/// 
+///
 /// Ensures:
 /// - Length is reasonable (max 255 chars)
 /// - No null bytes
@@ -29,12 +29,12 @@ pub fn validate_identifier(s: &str) -> Result<&str, ValidationError> {
     if s.len() > 255 {
         return Err(ValidationError::new("Input too long"));
     }
-    
+
     // No null bytes
     if s.contains('\0') {
         return Err(ValidationError::new("Invalid characters"));
     }
-    
+
     // Log suspicious characters for security monitoring
     // Note: params![] already escapes, this is extra paranoia for monitoring
     for c in s.chars() {
@@ -46,12 +46,12 @@ pub fn validate_identifier(s: &str) -> Result<&str, ValidationError> {
             );
         }
     }
-    
+
     Ok(s)
 }
 
 /// Validate a username string
-/// 
+///
 /// Enforces:
 /// - Length between 1 and 255 chars
 /// - No control characters
@@ -61,13 +61,11 @@ pub fn validate_username(s: &str) -> Result<&str, ValidationError> {
             "Username must be between 1 and 255 characters",
         ));
     }
-    
+
     if s.chars().any(|c| c.is_control()) {
-        return Err(ValidationError::new(
-            "Username contains invalid characters",
-        ));
+        return Err(ValidationError::new("Username contains invalid characters"));
     }
-    
+
     Ok(s)
 }
 
@@ -76,7 +74,7 @@ pub fn validate_email(s: &str) -> Result<&str, ValidationError> {
     if s.len() > 255 || !s.contains('@') || s.chars().any(|c| c.is_control()) {
         return Err(ValidationError::new("Invalid email address"));
     }
-    
+
     Ok(s)
 }
 

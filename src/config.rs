@@ -61,7 +61,6 @@ impl Default for LimitsConfig {
     }
 }
 
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct DbConfig {
     pub path: PathBuf,
@@ -70,7 +69,6 @@ pub struct DbConfig {
     pub synchronous: String,
     pub foreign_keys: bool,
 }
-
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Ed25519VerifyKeyCfg {
@@ -114,14 +112,13 @@ pub struct ExamConfig {
     pub flap_budget_ms: u64,
     pub unlock_token_ttl_ms: u64,
 
-
-// Server-authoritative liveness (CDC)
-#[serde(default = "default_liveness_offline_continuous_ms")]
-pub liveness_offline_continuous_ms: u64,
-#[serde(default = "default_liveness_offline_budget_ms")]
-pub liveness_offline_budget_ms: u64,
-#[serde(default = "default_liveness_budget_window_ms")]
-pub liveness_budget_window_ms: u64,
+    // Server-authoritative liveness (CDC)
+    #[serde(default = "default_liveness_offline_continuous_ms")]
+    pub liveness_offline_continuous_ms: u64,
+    #[serde(default = "default_liveness_offline_budget_ms")]
+    pub liveness_offline_budget_ms: u64,
+    #[serde(default = "default_liveness_budget_window_ms")]
+    pub liveness_budget_window_ms: u64,
 
     // Autosave durability: ensure at least one FULL-synced commit within this window.
     #[serde(default = "default_autosave_max_risk_ms")]
@@ -144,7 +141,7 @@ pub liveness_budget_window_ms: u64,
     pub randomize_questions_default: bool,
     pub max_run_per_tag: u32,
     pub score_visible_to_student_default: bool,
-    
+
     // CDC §8: Intelligent spacing
     #[serde(default = "default_intelligent_spacing")]
     pub intelligent_spacing: bool,
@@ -159,7 +156,6 @@ pub struct TrainingConfig {
     pub images_same_origin_only_default: bool,
     pub image_allowlist_hosts: Vec<String>,
 }
-
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct OverloadConfig {
@@ -234,7 +230,9 @@ impl Default for CdcConfig {
     }
 }
 
-fn default_cdc_environment() -> String { "dev".to_string() }
+fn default_cdc_environment() -> String {
+    "dev".to_string()
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -319,8 +317,6 @@ impl Default for CdcSloConfig {
     }
 }
 
-
-
 // --- RGPD opérationnel (Step20) ----------------------------------------------
 // Minimal, executable GDPR/RGPD controls (retention + CLI ops), without changing
 // existing runtime behavior when the section is absent.
@@ -360,10 +356,10 @@ impl Default for RgpdConfig {
     }
 }
 
-
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
-        let raw = fs::read_to_string(path).with_context(|| format!("read config: {}", path.display()))?;
+        let raw =
+            fs::read_to_string(path).with_context(|| format!("read config: {}", path.display()))?;
         let cfg: Config = toml::from_str(&raw).context("parse config TOML")?;
         Ok(cfg)
     }
@@ -378,9 +374,6 @@ impl Config {
         self.server.data_dir.clone()
     }
 }
-
-
-
 
 fn default_autosave_max_risk_ms() -> u64 {
     // Upper bound of the "risk window" (in ms) used by the client autosave logic.
@@ -403,34 +396,72 @@ fn default_auto_seal_violations_max() -> u32 {
     3
 }
 
-fn default_liveness_offline_continuous_ms() -> u64 { 12_000 }
-fn default_liveness_offline_budget_ms() -> u64 { 20_000 }
-fn default_liveness_budget_window_ms() -> u64 { 60_000 }
-
+fn default_liveness_offline_continuous_ms() -> u64 {
+    12_000
+}
+fn default_liveness_offline_budget_ms() -> u64 {
+    20_000
+}
+fn default_liveness_budget_window_ms() -> u64 {
+    60_000
+}
 
 // Limits / budgets defaults (Step31)
-fn default_limits_max_request_body_bytes() -> usize { 104_857_600 } // 100 MiB (to support video uploads)
-fn default_limits_max_manifest_bytes() -> usize { 250_000 }
-fn default_limits_max_autosave_items() -> usize { 200 }
+fn default_limits_max_request_body_bytes() -> usize {
+    104_857_600
+} // 100 MiB (to support video uploads)
+fn default_limits_max_manifest_bytes() -> usize {
+    250_000
+}
+fn default_limits_max_autosave_items() -> usize {
+    200
+}
 
 // Overload / admission control defaults (Step29)
-fn default_overload_enabled() -> bool { true }
-fn default_overload_max_inflight_total() -> usize { 512 }
-fn default_overload_max_inflight_non_critical() -> usize { 32 }
-fn default_overload_retry_after_seconds() -> u64 { 1 }
-fn default_overload_hysteresis_ms() -> u64 { 1500 }
-fn default_overload_autosave_gc_queue_depth_degraded() -> i64 { 500 }
+fn default_overload_enabled() -> bool {
+    true
+}
+fn default_overload_max_inflight_total() -> usize {
+    512
+}
+fn default_overload_max_inflight_non_critical() -> usize {
+    32
+}
+fn default_overload_retry_after_seconds() -> u64 {
+    1
+}
+fn default_overload_hysteresis_ms() -> u64 {
+    1500
+}
+fn default_overload_autosave_gc_queue_depth_degraded() -> i64 {
+    500
+}
 
-
-fn default_freeze_file_path() -> PathBuf { PathBuf::from("var/run/qcm_exam.freeze") }
+fn default_freeze_file_path() -> PathBuf {
+    PathBuf::from("var/run/qcm_exam.freeze")
+}
 
 // Randomization defaults (CDC §8)
-fn default_intelligent_spacing() -> bool { true }
-fn default_min_tag_spacing() -> usize { 3 }
+fn default_intelligent_spacing() -> bool {
+    true
+}
+fn default_min_tag_spacing() -> usize {
+    3
+}
 
 // Security hardening defaults (CDC Step22)
-fn default_mfa_required_for_roles() -> Vec<String> { vec!["admin".to_string(), "grader".to_string()] }
-fn default_mfa_pre_session_ttl_minutes() -> u64 { 5 }
-fn default_mfa_allow_disable() -> bool { false }
-fn default_session_idle_minutes() -> u64 { 30 }
-fn default_single_session_per_user() -> bool { true }
+fn default_mfa_required_for_roles() -> Vec<String> {
+    vec!["admin".to_string(), "grader".to_string()]
+}
+fn default_mfa_pre_session_ttl_minutes() -> u64 {
+    5
+}
+fn default_mfa_allow_disable() -> bool {
+    false
+}
+fn default_session_idle_minutes() -> u64 {
+    30
+}
+fn default_single_session_per_user() -> bool {
+    true
+}

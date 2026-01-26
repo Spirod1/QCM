@@ -10,15 +10,15 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
+use dashmap::DashMap;
 use data_encoding::BASE32_NOPAD;
 use rand_core::{OsRng, RngCore};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha1::{Digest, Sha1};
-use tracing::{info, warn};
-use dashmap::DashMap;
 use std::sync::Arc;
+use tracing::{info, warn};
 
 #[derive(Debug, Clone)]
 struct PreMfaCtx {
@@ -46,7 +46,7 @@ struct TotpAttemptRecord {
 }
 
 /// Global TOTP validator for replay prevention and rate limiting
-/// 
+///
 /// This provides defense against:
 /// - TOTP code replay attacks (same code used twice)
 /// - Brute force attacks (rate limiting with exponential backoff)
@@ -55,13 +55,13 @@ pub struct TotpValidator {
     /// Used TOTP codes (code -> expiry timestamp)
     /// LRU-like behavior: old entries expire automatically
     used_codes: Arc<DashMap<String, i64>>,
-    
+
     /// Failed attempt tracking (user_id -> attempt record)
     attempts: Arc<DashMap<i64, TotpAttemptRecord>>,
-    
+
     /// Maximum attempts before lockout
     max_attempts: u32,
-    
+
     /// Lockout duration in milliseconds
     lockout_duration_ms: i64,
 }
@@ -81,20 +81,19 @@ impl TotpValidator {
             lockout_duration_ms,
         }
     }
-    
+
     /// Clean up expired entries (should be called periodically)
     pub fn cleanup_expired(&self, now_ms: i64) {
         // Clean expired used codes
         self.used_codes.retain(|_, &mut expiry| expiry > now_ms);
-        
+
         // Clean expired lockouts
-        self.attempts.retain(|_, record| {
-            record.lockout_until_ms > now_ms || record.lockout_until_ms == 0
-        });
+        self.attempts
+            .retain(|_, record| record.lockout_until_ms > now_ms || record.lockout_until_ms == 0);
     }
-    
+
     /// Verify TOTP code with replay prevention and rate limiting
-    /// 
+    ///
     /// Returns Ok(true) if valid, Ok(false) if invalid (but can retry),
     /// or Err if locked out
     pub fn verify_with_replay_check(
@@ -111,26 +110,29 @@ impl TotpValidator {
                 return Err(AppError::new(
                     StatusCode::TOO_MANY_REQUESTS,
                     "mfa_locked",
-                    format!("Too many failed attempts. Try again in {} seconds.", remaining_sec),
+                    format!(
+                        "Too many failed attempts. Try again in {} seconds.",
+                        remaining_sec
+                    ),
                 ));
             }
         }
-        
+
         // 2. Validate code format
         let provided_code = provided_code.trim();
         if provided_code.len() != 6 || !provided_code.chars().all(|c| c.is_ascii_digit()) {
             self.record_failed_attempt(user_id, now_ms);
             return Ok(false);
         }
-        
+
         // 3. Verify TOTP (already uses constant-time comparison)
         let is_valid = verify_totp(secret_b32, provided_code, now_ms);
-        
+
         if !is_valid {
             self.record_failed_attempt(user_id, now_ms);
             return Ok(false);
         }
-        
+
         // 4. Check for replay (code already used)
         let code_key = format!("{}:{}", user_id, provided_code);
         if self.used_codes.contains_key(&code_key) {
@@ -142,34 +144,38 @@ impl TotpValidator {
                 "This code has already been used. Please wait for a new code.",
             ));
         }
-        
+
         // 5. Mark code as used (expires in 90 seconds - covers ±1 window)
         let expiry = now_ms + 90_000;
         self.used_codes.insert(code_key, expiry);
-        
+
         // 6. Clear failed attempts on success
         self.attempts.remove(&user_id);
-        
+
         Ok(true)
     }
-    
+
     fn record_failed_attempt(&self, user_id: i64, now_ms: i64) {
         let mut record = self.attempts.entry(user_id).or_insert(TotpAttemptRecord {
             count: 0,
             lockout_until_ms: 0,
         });
-        
+
         record.count += 1;
-        
+
         if record.count >= self.max_attempts {
             record.lockout_until_ms = now_ms + self.lockout_duration_ms;
-            warn!("User {} locked out after {} failed MFA attempts", user_id, record.count);
+            warn!(
+                "User {} locked out after {} failed MFA attempts",
+                user_id, record.count
+            );
         }
     }
 }
 
 /// Global TOTP validator instance
-static TOTP_VALIDATOR: once_cell::sync::Lazy<TotpValidator> = once_cell::sync::Lazy::new(TotpValidator::default);
+static TOTP_VALIDATOR: once_cell::sync::Lazy<TotpValidator> =
+    once_cell::sync::Lazy::new(TotpValidator::default);
 
 pub fn router() -> Router<crate::state::AppState> {
     Router::new()
@@ -179,8 +185,12 @@ pub fn router() -> Router<crate::state::AppState> {
 }
 
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
-        .with_details(json!({"hint":"see server logs"}))
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
+    .with_details(json!({"hint":"see server logs"}))
 }
 
 fn extract_pre_mfa(
@@ -253,7 +263,11 @@ fn extract_pre_mfa(
         "grader" => Role::Grader,
         _ => {
             warn!("pre_mfa_session invalid role in db: {}", role_s);
-            return Err(AppError::new(StatusCode::UNAUTHORIZED, "not_authenticated", "Authentication required."));
+            return Err(AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "not_authenticated",
+                "Authentication required.",
+            ));
         }
     };
 
@@ -270,34 +284,82 @@ fn extract_pre_mfa(
     })
 }
 
-fn encrypt_mfa_secret(state: &crate::state::AppState, user_id: i64, secret_b32: &str) -> Result<String, AppError> {
+fn encrypt_mfa_secret(
+    state: &crate::state::AppState,
+    user_id: i64,
+    secret_b32: &str,
+) -> Result<String, AppError> {
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut nonce);
     let cipher = Aes256Gcm::new_from_slice(&state.mfa_enc_key[..]).map_err(internal_err)?;
     let aad = format!("user:{user_id}");
     let ct = cipher
-        .encrypt(Nonce::from_slice(&nonce), Payload { msg: secret_b32.as_bytes(), aad: aad.as_bytes() })
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "crypto_error", "Internal error."))?;
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: secret_b32.as_bytes(),
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "crypto_error",
+                "Internal error.",
+            )
+        })?;
     let mut out = Vec::with_capacity(12 + ct.len());
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&ct);
     Ok(base64::engine::general_purpose::STANDARD.encode(out))
 }
 
-fn decrypt_mfa_secret(state: &crate::state::AppState, user_id: i64, enc_b64: &str) -> Result<String, AppError> {
+fn decrypt_mfa_secret(
+    state: &crate::state::AppState,
+    user_id: i64,
+    enc_b64: &str,
+) -> Result<String, AppError> {
     let raw = base64::engine::general_purpose::STANDARD
         .decode(enc_b64.as_bytes())
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "crypto_error", "Internal error."))?;
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "crypto_error",
+                "Internal error.",
+            )
+        })?;
     if raw.len() < 12 + 16 {
-        return Err(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "crypto_error", "Internal error."));
+        return Err(AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "crypto_error",
+            "Internal error.",
+        ));
     }
     let (nonce, ct) = raw.split_at(12);
     let cipher = Aes256Gcm::new_from_slice(&state.mfa_enc_key[..]).map_err(internal_err)?;
     let aad = format!("user:{user_id}");
     let pt = cipher
-        .decrypt(Nonce::from_slice(nonce), Payload { msg: ct, aad: aad.as_bytes() })
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "crypto_error", "Internal error."))?;
-    String::from_utf8(pt).map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "crypto_error", "Internal error."))
+        .decrypt(
+            Nonce::from_slice(nonce),
+            Payload {
+                msg: ct,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "crypto_error",
+                "Internal error.",
+            )
+        })?;
+    String::from_utf8(pt).map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "crypto_error",
+            "Internal error.",
+        )
+    })
 }
 
 fn normalize_base32(s: &str) -> String {
@@ -423,7 +485,11 @@ async fn get_mfa_setup(
     let pre = extract_pre_mfa(&state, &headers)?;
     // Enroll only for admin/grader.
     if !matches!(pre.role, Role::Admin | Role::Grader) {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden.",
+        ));
     }
 
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
@@ -431,16 +497,24 @@ async fn get_mfa_setup(
         .query_row(
             "SELECT username, mfa_enabled, mfa_secret_enc FROM users WHERE user_id=?1",
             params![pre.user_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            },
         )
         .map_err(internal_err)?;
 
     let (username, mfa_enabled_i64, secret_enc_opt) = row;
     if mfa_enabled_i64 != 0 {
-        return Err(
-            AppError::new(StatusCode::CONFLICT, "mfa_already_enabled", "MFA already enabled.")
-                .with_details(json!({"next":"verify"})),
-        );
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "mfa_already_enabled",
+            "MFA already enabled.",
+        )
+        .with_details(json!({"next":"verify"})));
     }
 
     let secret_b32 = match secret_enc_opt {
@@ -471,11 +545,7 @@ async fn get_mfa_setup(
     }))
 }
 
-fn set_cookie_if_needed(
-    state: &crate::state::AppState,
-    headers: &mut HeaderMap,
-    sid: &str,
-) {
+fn set_cookie_if_needed(state: &crate::state::AppState, headers: &mut HeaderMap, sid: &str) {
     if state.cfg.security.auth_mode != "cookie" {
         return;
     }
@@ -510,15 +580,21 @@ async fn post_mfa_confirm(
         .map_err(internal_err)?;
     let (mfa_enabled_i64, secret_enc_opt) = row;
     if mfa_enabled_i64 != 0 {
-        return Err(AppError::new(StatusCode::CONFLICT, "mfa_already_enabled", "MFA already enabled."));
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "mfa_already_enabled",
+            "MFA already enabled.",
+        ));
     }
     let secret_enc = match secret_enc_opt {
         Some(s) if !s.is_empty() => s,
         _ => {
-            return Err(
-                AppError::new(StatusCode::CONFLICT, "mfa_not_started", "MFA setup not started.")
-                    .with_details(json!({"next":"setup"})),
-            );
+            return Err(AppError::new(
+                StatusCode::CONFLICT,
+                "mfa_not_started",
+                "MFA setup not started.",
+            )
+            .with_details(json!({"next":"setup"})));
         }
     };
     let secret_b32 = decrypt_mfa_secret(&state, pre.user_id, &secret_enc)?;
@@ -606,15 +682,17 @@ async fn post_mfa_verify(
         .map_err(internal_err)?;
     let (mfa_enabled_i64, secret_enc_opt, backup_hash_opt) = row;
     if mfa_enabled_i64 == 0 {
-        return Err(
-            AppError::new(StatusCode::LOCKED, "mfa_enroll_required", "MFA enrollment required.")
-                .with_details(json!({"next":"setup"})),
-        );
+        return Err(AppError::new(
+            StatusCode::LOCKED,
+            "mfa_enroll_required",
+            "MFA enrollment required.",
+        )
+        .with_details(json!({"next":"setup"})));
     }
 
     // Track if there was a lockout/replay error
     let mut mfa_error: Option<AppError> = None;
-    
+
     let otp_ok = body
         .otp
         .as_ref()
@@ -625,7 +703,8 @@ async fn post_mfa_verify(
                 }
                 if let Ok(secret_b32) = decrypt_mfa_secret(&state, pre.user_id, enc) {
                     // Use enhanced validator with replay prevention and rate limiting
-                    match TOTP_VALIDATOR.verify_with_replay_check(pre.user_id, &secret_b32, o, now) {
+                    match TOTP_VALIDATOR.verify_with_replay_check(pre.user_id, &secret_b32, o, now)
+                    {
                         Ok(valid) => return valid,
                         Err(e) => {
                             // Store error to prevent backup code bypass
@@ -638,7 +717,7 @@ async fn post_mfa_verify(
             false
         })
         .unwrap_or(false);
-    
+
     // If there was a lockout or replay error, return it immediately
     // This prevents bypassing rate limits with backup codes
     if let Some(err) = mfa_error {
@@ -672,7 +751,8 @@ async fn post_mfa_verify(
                             }
                         }
                         if used_backup {
-                            updated_backup_json = Some(serde_json::to_string(&list).map_err(internal_err)?);
+                            updated_backup_json =
+                                Some(serde_json::to_string(&list).map_err(internal_err)?);
                         }
                     }
                 }

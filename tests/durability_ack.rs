@@ -1,7 +1,7 @@
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use sha2::{Digest, Sha256};
 use rusqlite::OptionalExtension;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
@@ -57,7 +57,7 @@ fn mk_temp_dir() -> PathBuf {
 }
 
 fn write_config(tmp: &Path, port: u16, db_path: &Path) -> PathBuf {
-        let cfg = format!(
+    let cfg = format!(
         r#"
 [server]
 listen = "127.0.0.1:{port}"
@@ -217,16 +217,18 @@ fn http_request(
     if let Some(c) = cookie {
         req.push_str(&format!("Cookie: {}\r\n", c));
     }
-        let mut hdrs: Vec<(&str, String)> = Vec::new();
+    let mut hdrs: Vec<(&str, String)> = Vec::new();
     let mut has_rid = false;
     for (k, v) in hdrs.iter() {
-        if k.eq_ignore_ascii_case("X-Request-Id") { has_rid = true; }
+        if k.eq_ignore_ascii_case("X-Request-Id") {
+            has_rid = true;
+        }
         hdrs.push((k, v.to_string()));
     }
     if method == "POST" && !has_rid {
         hdrs.push(("X-Request-Id", uuid::Uuid::new_v4().to_string()));
     }
-for (k, v) in hdrs.iter() {
+    for (k, v) in hdrs.iter() {
         req.push_str(&format!("{}: {}\r\n", k, v));
     }
     req.push_str(&format!("Content-Length: {}\r\n", body_bytes.len()));
@@ -397,7 +399,10 @@ fn crash_after_ack_data_survives_restart() {
     let client_seq = 1u64;
     let client_now_ms = 456i64;
     let answers_len = 1usize;
-    let msg = format!("{}|{}|{}|{}", attempt_id, client_seq, client_now_ms, answers_len);
+    let msg = format!(
+        "{}|{}|{}|{}",
+        attempt_id, client_seq, client_now_ms, answers_len
+    );
     let hmac_b64 = hmac_b64(&hb_secret, &msg);
 
     let autosave_path = format!("/exam/{}/autosave", exam_version_id);
@@ -515,8 +520,14 @@ fn crash_after_ack_data_survives_restart() {
     let mut child3 = spawn_server(&cfg_path);
     wait_port(port);
 
-    assert!(attempt_is_sealed(&db_path, &attempt_id), "attempt not sealed after restart");
-    assert!(has_seal_receipt(&db_path, &attempt_id), "receipt missing after restart");
+    assert!(
+        attempt_is_sealed(&db_path, &attempt_id),
+        "attempt not sealed after restart"
+    );
+    assert!(
+        has_seal_receipt(&db_path, &attempt_id),
+        "receipt missing after restart"
+    );
     assert!(
         audit_has_action(&db_path, "seal", &attempt_id),
         "audit seal missing after restart"

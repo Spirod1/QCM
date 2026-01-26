@@ -1,4 +1,3 @@
-
 use rusqlite::params;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -133,7 +132,10 @@ fn spawn_server(cfg_path: &Path) -> Child {
         .arg("--config")
         .arg(cfg_path)
         .arg("serve")
-        .env("MFA_ENC_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        .env(
+            "MFA_ENC_KEY",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        )
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -162,9 +164,8 @@ fn http_json(
 ) -> (u16, HashMap<String, String>, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let body_s = body.unwrap_or("");
-    let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n"
-    );
+    let mut req =
+        format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n");
     for (k, v) in headers {
         req.push_str(&format!("{}: {}\r\n", k, v));
     }
@@ -229,12 +230,16 @@ fn login_student(port: u16) -> String {
 fn create_exam_version_with_questions(db_path: &Path) -> String {
     let conn = rusqlite::Connection::open(db_path).unwrap();
     let now = 1_700_000_000_000i64;
-    
+
     // Get admin user ID
     let admin_user_id: i64 = conn
-        .query_row("SELECT user_id FROM users WHERE role='admin' LIMIT 1", [], |r| r.get(0))
+        .query_row(
+            "SELECT user_id FROM users WHERE role='admin' LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    
+
     // Create the exam first (required by foreign key)
     let exam_id = "exam_test_1";
     conn.execute(
@@ -243,9 +248,9 @@ fn create_exam_version_with_questions(db_path: &Path) -> String {
         params![exam_id, now],
     )
     .unwrap();
-    
+
     let exam_version_id = format!("ev_test_{}", uuid::Uuid::new_v4());
-    
+
     conn.execute(
         r#"INSERT INTO exam_versions(exam_version_id, exam_id, version_num, state, incident_mode, 
            title, duration_ms, question_order_random, window_size, score_visible_to_student, 
@@ -334,7 +339,9 @@ fn admin_preview_endpoint_returns_correct_data() {
     assert_eq!(preview["total_questions"], 3);
 
     // Test 3: Verify questions array exists and has correct count
-    let questions = preview["questions"].as_array().expect("questions should be an array");
+    let questions = preview["questions"]
+        .as_array()
+        .expect("questions should be an array");
     assert_eq!(questions.len(), 3, "Should have 3 questions");
 
     // Test 4: Verify SCQ question structure
@@ -342,18 +349,24 @@ fn admin_preview_endpoint_returns_correct_data() {
     assert_eq!(scq["qtype"], "SCQ");
     assert_eq!(scq["stem"], "What is the correct answer?");
     assert_eq!(scq["weight_milli"], 10000);
-    
+
     let scq_choices = scq["choices"].as_array().expect("SCQ should have choices");
     assert_eq!(scq_choices.len(), 3);
-    
+
     // Test 5: Verify correct answers are included (is_correct field)
     let correct_choice = scq_choices.iter().find(|c| c["is_correct"] == true);
-    assert!(correct_choice.is_some(), "SCQ should have a correct choice marked");
+    assert!(
+        correct_choice.is_some(),
+        "SCQ should have a correct choice marked"
+    );
     assert_eq!(correct_choice.unwrap()["id"], "scq_b");
     assert_eq!(correct_choice.unwrap()["label"], "Choice B");
-    
+
     // Verify incorrect choices are marked as false
-    let incorrect_count = scq_choices.iter().filter(|c| c["is_correct"] == false).count();
+    let incorrect_count = scq_choices
+        .iter()
+        .filter(|c| c["is_correct"] == false)
+        .count();
     assert_eq!(incorrect_count, 2, "Should have 2 incorrect choices");
 
     // Test 6: Verify correct_answer field exists
@@ -367,16 +380,22 @@ fn admin_preview_endpoint_returns_correct_data() {
     let mcq = &questions[1];
     assert_eq!(mcq["qtype"], "MCQ");
     assert_eq!(mcq["stem"], "Select all that apply:");
-    
+
     let mcq_choices = mcq["choices"].as_array().expect("MCQ should have choices");
     assert_eq!(mcq_choices.len(), 4);
-    
-    let mcq_correct_choices: Vec<_> = mcq_choices.iter()
+
+    let mcq_correct_choices: Vec<_> = mcq_choices
+        .iter()
         .filter(|c| c["is_correct"] == true)
         .collect();
-    assert_eq!(mcq_correct_choices.len(), 2, "MCQ should have 2 correct choices");
-    
-    let correct_ids: Vec<String> = mcq_correct_choices.iter()
+    assert_eq!(
+        mcq_correct_choices.len(),
+        2,
+        "MCQ should have 2 correct choices"
+    );
+
+    let correct_ids: Vec<String> = mcq_correct_choices
+        .iter()
         .map(|c| c["id"].as_str().unwrap().to_string())
         .collect();
     assert!(correct_ids.contains(&"mcq_a".to_string()));
@@ -386,16 +405,19 @@ fn admin_preview_endpoint_returns_correct_data() {
     let tf = &questions[2];
     assert_eq!(tf["qtype"], "TF");
     assert_eq!(tf["stem"], "This statement is true.");
-    
+
     let tf_choices = tf["choices"].as_array().expect("TF should have choices");
     assert_eq!(tf_choices.len(), 2);
-    
+
     let tf_correct = tf_choices.iter().find(|c| c["is_correct"] == true);
     assert!(tf_correct.is_some());
     assert_eq!(tf_correct.unwrap()["id"], "tf_true");
 
     // Test 10: Verify explanation can be null
-    assert!(tf["explanation"].is_null(), "TF question should have null explanation");
+    assert!(
+        tf["explanation"].is_null(),
+        "TF question should have null explanation"
+    );
 
     // Test 11: Verify tags are included
     let scq_tags = scq["tags"].as_array().expect("Should have tags");
@@ -434,7 +456,11 @@ fn admin_preview_enforces_admin_access() {
         None,
     );
 
-    assert_eq!(status, 403, "Student should get 403 Forbidden, got: {}", body);
+    assert_eq!(
+        status, 403,
+        "Student should get 403 Forbidden, got: {}",
+        body
+    );
 
     child.kill().unwrap();
 }
@@ -467,7 +493,10 @@ fn admin_preview_returns_404_for_nonexistent_exam() {
         None,
     );
 
-    assert_eq!(status, 404, "Should return 404 for non-existent exam version");
+    assert_eq!(
+        status, 404,
+        "Should return 404 for non-existent exam version"
+    );
 
     child.kill().unwrap();
 }

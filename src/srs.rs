@@ -1,5 +1,5 @@
 //! Spaced Repetition System (SRS) Module (CDC §14)
-//! 
+//!
 //! Implements the SM-2 algorithm for spaced repetition learning.
 //! Based on SuperMemo 2 (SM-2) by Piotr Wozniak.
 
@@ -61,7 +61,7 @@ impl ReviewQuality {
 
 impl SrsCard {
     /// Review a card and update its scheduling parameters (SM-2 algorithm)
-    /// 
+    ///
     /// Returns the next review timestamp in milliseconds
     pub fn review(&mut self, quality: ReviewQuality) -> i64 {
         let now = now_ms();
@@ -81,15 +81,12 @@ impl SrsCard {
 
                 // Update ease factor
                 let q = quality.to_u8() as f64;
-                self.ease_factor = (self.ease_factor + (0.1 - (3.0 - q) * (0.08 + (3.0 - q) * 0.02)))
-                    .max(1.3); // Minimum ease factor
+                self.ease_factor =
+                    (self.ease_factor + (0.1 - (3.0 - q) * (0.08 + (3.0 - q) * 0.02))).max(1.3); // Minimum ease factor
 
                 // Calculate new interval
-                self.interval_days = Self::calculate_interval(
-                    self.ease_factor,
-                    self.repetitions,
-                    quality,
-                );
+                self.interval_days =
+                    Self::calculate_interval(self.ease_factor, self.repetitions, quality);
 
                 // Set next review time
                 let interval_ms = self.interval_days * 24 * 60 * 60 * 1000;
@@ -119,7 +116,7 @@ impl SrsCard {
                 // For repetitions >= 3, use the ease factor
                 let prev_interval = Self::calculate_interval(ease, reps - 1, ReviewQuality::Good);
                 let new_interval = (prev_interval as f64 * ease).round() as i64;
-                
+
                 // Adjust based on quality
                 match quality {
                     ReviewQuality::Hard => (new_interval as f64 * 0.8).round() as i64,
@@ -184,15 +181,26 @@ pub async fn review_card(
     Extension(ctx): Extension<AuthContext>,
     Json(req): Json<ReviewRequest>,
 ) -> Result<Json<ReviewResponse>, AppError> {
-    let quality = ReviewQuality::from_u8(req.quality)
-        .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Invalid quality value".to_string()))?;
+    let quality = ReviewQuality::from_u8(req.quality).ok_or_else(|| {
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Invalid quality value".to_string(),
+        )
+    })?;
 
-    let conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(&state.db).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
 
     // Get or create card
     let mut card = {
         let card_id = format!("{}-{}-{}", ctx.user_id, deck_id, req.question_id);
-        
+
         let card_opt: Option<SrsCard> = conn
             .query_row(
                 "SELECT card_id, user_id, deck_id, question_id, ease_factor, interval_days, 
@@ -215,7 +223,13 @@ pub async fn review_card(
                 },
             )
             .optional()
-            .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+            .map_err(|e| {
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal_error",
+                    e.to_string(),
+                )
+            })?;
 
         card_opt.unwrap_or_else(|| {
             let mut new_card = SrsCard::new(ctx.user_id, deck_id.clone(), req.question_id.clone());
@@ -246,7 +260,13 @@ pub async fn review_card(
             card.created_at_ms,
         ],
     )
-    .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    .map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
 
     Ok(Json(ReviewResponse {
         card_id: card.card_id,
@@ -261,7 +281,13 @@ pub async fn get_due_cards(
     Path(deck_id): Path<String>,
     Extension(ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<SrsCard>>, AppError> {
-    let conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(&state.db).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
     let now = now_ms();
 
     let mut stmt = conn
@@ -272,7 +298,13 @@ pub async fn get_due_cards(
              WHERE user_id = ?1 AND deck_id = ?2 AND next_review_ms <= ?3
              ORDER BY next_review_ms ASC",
         )
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     let cards = stmt
         .query_map(params![ctx.user_id, &deck_id, now], |row| {
@@ -289,9 +321,21 @@ pub async fn get_due_cards(
                 created_at_ms: row.get(9)?,
             })
         })
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     Ok(Json(cards))
 }
@@ -301,7 +345,13 @@ pub async fn get_user_stats(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthContext>,
 ) -> Result<Json<SrsStats>, AppError> {
-    let conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(&state.db).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
     let now = now_ms();
 
     let total_cards: i64 = conn
@@ -310,7 +360,13 @@ pub async fn get_user_stats(
             params![ctx.user_id],
             |row| row.get(0),
         )
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     let due_today: i64 = conn
         .query_row(
@@ -318,7 +374,13 @@ pub async fn get_user_stats(
             params![ctx.user_id, now],
             |row| row.get(0),
         )
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     let new_cards: i64 = conn
         .query_row(
@@ -326,7 +388,13 @@ pub async fn get_user_stats(
             params![ctx.user_id],
             |row| row.get(0),
         )
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     let learning_cards: i64 = conn
         .query_row(
@@ -342,7 +410,13 @@ pub async fn get_user_stats(
             params![ctx.user_id],
             |row| row.get(0),
         )
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     let avg_ease: f64 = conn
         .query_row(

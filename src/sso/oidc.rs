@@ -1,18 +1,18 @@
 use crate::error::AppError;
 use crate::models::Role;
+use crate::sso::common::{create_sso_session, log_sso_event, provision_sso_user, SsoUserData};
 use crate::state::AppState;
-use crate::sso::common::{SsoUserData, provision_sso_user, create_sso_session, log_sso_event};
 use axum::{
-    extract::{Path, State, Query},
-    response::{Redirect, IntoResponse},
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect},
     routing::get,
     Router,
-    http::StatusCode,
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_SAFE_NO_PAD};
-use jsonwebtoken::{decode, DecodingKey, Validation, Algorithm};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_SAFE_NO_PAD, Engine as _};
+use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
-use sha2::{Sha256, Digest};
+use sha2::{Digest, Sha256};
 
 /// OpenID Connect Configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,25 +82,35 @@ pub struct JwkSet {
 
 /// Auto-discover OIDC configuration
 pub async fn discover_oidc_config(issuer: &str) -> Result<OidcDiscovery, AppError> {
-    let discovery_url = format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
+    let discovery_url = format!(
+        "{}/.well-known/openid-configuration",
+        issuer.trim_end_matches('/')
+    );
     let client = reqwest::Client::new();
-    
-    let response = client.get(&discovery_url)
-        .send()
-        .await
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "discovery_failed", "Failed to discover OIDC configuration"))?;
-    
-    let discovery: OidcDiscovery = response.json()
-        .await
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "invalid_discovery", "Invalid discovery response"))?;
-    
+
+    let response = client.get(&discovery_url).send().await.map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "discovery_failed",
+            "Failed to discover OIDC configuration",
+        )
+    })?;
+
+    let discovery: OidcDiscovery = response.json().await.map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid_discovery",
+            "Invalid discovery response",
+        )
+    })?;
+
     Ok(discovery)
 }
 
 /// Generate authorization URL with PKCE
 pub fn generate_auth_url(config: &OidcConfig, state: &str, code_challenge: &str) -> String {
     let scopes = config.scopes.join(" ");
-    
+
     format!(
         "{}?response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&code_challenge={}&code_challenge_method=S256",
         config.authorization_endpoint.as_ref().unwrap(),
@@ -119,7 +129,7 @@ pub async fn exchange_code(
     code_verifier: &str,
 ) -> Result<OidcTokens, AppError> {
     let client = reqwest::Client::new();
-    
+
     let params = [
         ("grant_type", "authorization_code"),
         ("code", code),
@@ -128,21 +138,36 @@ pub async fn exchange_code(
         ("client_secret", &config.client_secret),
         ("code_verifier", code_verifier),
     ];
-    
-    let response = client.post(config.token_endpoint.as_ref().unwrap())
+
+    let response = client
+        .post(config.token_endpoint.as_ref().unwrap())
         .form(&params)
         .send()
         .await
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "token_exchange_failed", "Failed to exchange code for tokens"))?;
-    
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "token_exchange_failed",
+                "Failed to exchange code for tokens",
+            )
+        })?;
+
     if !response.status().is_success() {
-        return Err(AppError::new(StatusCode::UNAUTHORIZED, "token_error", "Token exchange failed"));
+        return Err(AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "token_error",
+            "Token exchange failed",
+        ));
     }
-    
-    let tokens: OidcTokens = response.json()
-        .await
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "invalid_token_response", "Invalid token response"))?;
-    
+
+    let tokens: OidcTokens = response.json().await.map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid_token_response",
+            "Invalid token response",
+        )
+    })?;
+
     Ok(tokens)
 }
 
@@ -157,13 +182,16 @@ pub async fn validate_id_token(
     validation.insecure_disable_signature_validation();
     validation.set_audience(&[&config.client_id]);
     validation.set_issuer(&[&config.issuer]);
-    
-    let token_data = decode::<OidcClaims>(
-        id_token,
-        &DecodingKey::from_secret(&[]),
-        &validation
-    ).map_err(|_| AppError::new(StatusCode::UNAUTHORIZED, "invalid_token", "Invalid ID token"))?;
-    
+
+    let token_data = decode::<OidcClaims>(id_token, &DecodingKey::from_secret(&[]), &validation)
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_token",
+                "Invalid ID token",
+            )
+        })?;
+
     Ok(token_data.claims)
 }
 
@@ -183,24 +211,42 @@ pub fn generate_code_challenge(verifier: &str) -> String {
 /// Get OIDC config for provider
 fn get_oidc_config(state: &AppState, provider_id: &str) -> Result<OidcConfig, AppError> {
     let conn = crate::db::conn(&state.db).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", "Database connection failed")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            "Database connection failed",
+        )
     })?;
-    
-    let config_json = conn.query_row(
-        "SELECT config_json FROM sso_providers WHERE provider_id = ?1 AND protocol = 'oidc'",
-        rusqlite::params![provider_id],
-        |row| row.get::<_, String>(0)
-    ).map_err(|_| {
-        AppError::new(StatusCode::NOT_FOUND, "provider_not_found", "OIDC provider not found")
-    })?;
-    
+
+    let config_json = conn
+        .query_row(
+            "SELECT config_json FROM sso_providers WHERE provider_id = ?1 AND protocol = 'oidc'",
+            rusqlite::params![provider_id],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::NOT_FOUND,
+                "provider_not_found",
+                "OIDC provider not found",
+            )
+        })?;
+
     serde_json::from_str(&config_json).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "config_error", "Invalid provider configuration")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "config_error",
+            "Invalid provider configuration",
+        )
     })
 }
 
 /// Store OIDC state temporarily (simplified - use Redis/cache in production)
-async fn store_oidc_state(_state: &AppState, _oidc_state: &str, _code_verifier: &str) -> Result<(), AppError> {
+async fn store_oidc_state(
+    _state: &AppState,
+    _oidc_state: &str,
+    _code_verifier: &str,
+) -> Result<(), AppError> {
     // For simplicity, store in memory (in production, use cache/session store)
     // This is a demonstration - in real implementation, store in Redis or similar
     Ok(())
@@ -218,14 +264,14 @@ async fn oidc_login(
     Path(provider_id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     let config = get_oidc_config(&state, &provider_id)?;
-    
+
     let oidc_state = uuid::Uuid::new_v4().to_string();
     let code_verifier = generate_code_verifier();
     let code_challenge = generate_code_challenge(&code_verifier);
-    
+
     // Store state + verifier
     store_oidc_state(&state, &oidc_state, &code_verifier).await?;
-    
+
     let auth_url = generate_auth_url(&config, &oidc_state, &code_challenge);
     Ok(Redirect::to(&auth_url))
 }
@@ -238,18 +284,18 @@ async fn oidc_callback(
 ) -> Result<impl IntoResponse, AppError> {
     // Verify state and get verifier
     let code_verifier = verify_and_get_verifier(&state, &params.state).await?;
-    
+
     let config = get_oidc_config(&state, &provider_id)?;
-    
+
     // Exchange code for tokens
     let tokens = exchange_code(&config, &params.code, &code_verifier).await?;
-    
+
     // Validate ID token
     let claims = validate_id_token(&config, &tokens.id_token).await?;
-    
+
     // Determine role
     let role = Role::Student;
-    
+
     // Auto-provision user
     let sso_data = SsoUserData {
         external_id: claims.sub.clone(),
@@ -257,15 +303,23 @@ async fn oidc_callback(
         display_name: claims.name.clone(),
         role: role.clone(),
     };
-    
+
     let (user_id, username) = provision_sso_user(&state, &provider_id, &sso_data).await?;
-    
+
     // Create session
     let session_token = create_sso_session(&state, user_id, &username, role).await?;
-    
+
     // Audit log
-    log_sso_event(&state, &provider_id, "oidc", &claims.sub, true, Some(&username)).await?;
-    
+    log_sso_event(
+        &state,
+        &provider_id,
+        "oidc",
+        &claims.sub,
+        true,
+        Some(&username),
+    )
+    .await?;
+
     Ok(Redirect::to(&format!("/?session={}", session_token)))
 }
 
@@ -303,7 +357,7 @@ impl OIDCClient {
         // Generate state and code_verifier for PKCE
         use rand_core::RngCore;
         let mut rng = rand_core::OsRng;
-        
+
         let mut state_bytes = [0u8; 32];
         rng.fill_bytes(&mut state_bytes);
         let _state = general_purpose::URL_SAFE_NO_PAD.encode(&state_bytes);
@@ -318,7 +372,7 @@ impl OIDCClient {
 
         // Calculate code_challenge from code_verifier
         let _code_challenge = if let Some(ref verifier) = code_verifier {
-            use sha2::{Sha256, Digest};
+            use sha2::{Digest, Sha256};
             let mut hasher = Sha256::new();
             hasher.update(verifier.as_bytes());
             let hash = hasher.finalize();

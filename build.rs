@@ -30,21 +30,21 @@ fn main() {
     // Best-effort C11.
     b.flag_if_supported("-std=c11");
     b.flag_if_supported("/std:c11");
-    
+
     // Enable AVX2 intrinsics for simd_fallback.c
     b.flag_if_supported("-mavx2");
     b.flag_if_supported("/arch:AVX2");
 
     if native_asm {
         let out_dir = env::var("OUT_DIR").unwrap();
-        
+
         // Handle Windows MASM separately from Unix NASM
         if target.contains("windows") && is_x86_64 {
             // Try to use MASM (ML64) on Windows
             if Command::new("ml64").arg("/?").output().is_ok() {
                 b.define("QCM_NATIVE_ASM", None);
                 println!("cargo:rustc-cfg=qcm_native_asm_enabled");
-                
+
                 // Assemble simd_memcmp.asm with ML64
                 let status = Command::new("ml64")
                     .args([
@@ -55,7 +55,7 @@ fn main() {
                     ])
                     .status()
                     .expect("Failed to run ML64");
-                
+
                 if !status.success() {
                     eprintln!("Warning: ML64 failed to assemble simd_memcmp.asm, using fallback");
                 } else {
@@ -65,83 +65,93 @@ fn main() {
                 eprintln!("Warning: ML64 (MASM) not found on Windows, using C fallback");
             }
         }
-        
+
         // Assemble existing NASM files on Unix-like systems
         if !target.contains("windows") && Command::new("nasm").arg("-v").output().is_ok() {
             // Only define QCM_NATIVE_ASM if NASM is available
             b.define("QCM_NATIVE_ASM", None);
             println!("cargo:rustc-cfg=qcm_native_asm_enabled");
-            
+
             // Assemble simd_ct_eq_32.asm
             let status = Command::new("nasm")
                 .args([
-                    "-f", "elf64",
-                    "-o", &format!("{}/simd_ct_eq_32.o", out_dir),
+                    "-f",
+                    "elf64",
+                    "-o",
+                    &format!("{}/simd_ct_eq_32.o", out_dir),
                     "native/src/simd_ct_eq_32.asm",
                 ])
                 .status()
                 .expect("Failed to run NASM");
-            
+
             if !status.success() {
                 panic!("NASM failed to assemble simd_ct_eq_32.asm");
             }
-            
+
             // Assemble simd_base64.asm
             let status = Command::new("nasm")
                 .args([
-                    "-f", "elf64",
-                    "-o", &format!("{}/simd_base64.o", out_dir),
+                    "-f",
+                    "elf64",
+                    "-o",
+                    &format!("{}/simd_base64.o", out_dir),
                     "native/src/simd_base64.asm",
                 ])
                 .status()
                 .expect("Failed to run NASM");
-            
+
             if !status.success() {
                 panic!("NASM failed to assemble simd_base64.asm");
             }
-            
+
             // Assemble simd_ct_cmp_token.asm (new)
             let status = Command::new("nasm")
                 .args([
-                    "-f", "elf64",
-                    "-o", &format!("{}/simd_ct_cmp_token.o", out_dir),
+                    "-f",
+                    "elf64",
+                    "-o",
+                    &format!("{}/simd_ct_cmp_token.o", out_dir),
                     "native/src/simd_ct_cmp_token.asm",
                 ])
                 .status()
                 .expect("Failed to run NASM");
-            
+
             if !status.success() {
                 panic!("NASM failed to assemble simd_ct_cmp_token.asm");
             }
-            
+
             // Assemble simd_secure_zero.asm (new)
             let status = Command::new("nasm")
                 .args([
-                    "-f", "elf64",
-                    "-o", &format!("{}/simd_secure_zero.o", out_dir),
+                    "-f",
+                    "elf64",
+                    "-o",
+                    &format!("{}/simd_secure_zero.o", out_dir),
                     "native/src/simd_secure_zero.asm",
                 ])
                 .status()
                 .expect("Failed to run NASM");
-            
+
             if !status.success() {
                 panic!("NASM failed to assemble simd_secure_zero.asm");
             }
-            
+
             // Assemble simd_hmac_verify.asm (new)
             let status = Command::new("nasm")
                 .args([
-                    "-f", "elf64",
-                    "-o", &format!("{}/simd_hmac_verify.o", out_dir),
+                    "-f",
+                    "elf64",
+                    "-o",
+                    &format!("{}/simd_hmac_verify.o", out_dir),
                     "native/src/simd_hmac_verify.asm",
                 ])
                 .status()
                 .expect("Failed to run NASM");
-            
+
             if !status.success() {
                 panic!("NASM failed to assemble simd_hmac_verify.asm");
             }
-            
+
             // Link the assembled objects
             println!("cargo:rustc-link-search=native={}", out_dir);
             b.object(format!("{}/simd_ct_eq_32.o", out_dir));

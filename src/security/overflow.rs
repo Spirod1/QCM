@@ -1,5 +1,5 @@
 //! Numeric overflow protection
-//! 
+//!
 //! Provides checked arithmetic operations to prevent overflow vulnerabilities
 
 use std::fmt;
@@ -30,7 +30,7 @@ impl fmt::Display for OverflowError {
 impl std::error::Error for OverflowError {}
 
 /// Safe addition for i64 values
-/// 
+///
 /// Returns None on overflow instead of wrapping or panicking
 #[inline]
 pub fn safe_add_i64(a: i64, b: i64) -> Option<i64> {
@@ -44,7 +44,7 @@ pub fn safe_add_i64_result(a: i64, b: i64) -> Result<i64, OverflowError> {
 }
 
 /// Safe multiplication for u64 values
-/// 
+///
 /// Returns None on overflow instead of wrapping or panicking
 #[inline]
 pub fn safe_mul_u64(a: u64, b: u64) -> Option<u64> {
@@ -54,7 +54,8 @@ pub fn safe_mul_u64(a: u64, b: u64) -> Option<u64> {
 /// Safe multiplication for u64 with error result
 #[inline]
 pub fn safe_mul_u64_result(a: u64, b: u64) -> Result<u64, OverflowError> {
-    a.checked_mul(b).ok_or(OverflowError::MultiplicationOverflow)
+    a.checked_mul(b)
+        .ok_or(OverflowError::MultiplicationOverflow)
 }
 
 /// Safe subtraction for i64 values
@@ -70,14 +71,16 @@ pub fn safe_sub_i64_result(a: i64, b: i64) -> Result<i64, OverflowError> {
 }
 
 /// Safe time addition (for millisecond timestamps)
-/// 
+///
 /// Used for calculating timeouts, expirations, etc.
 pub fn safe_time_add(base_ms: i64, offset_ms: i64) -> Result<i64, OverflowError> {
-    base_ms.checked_add(offset_ms).ok_or(OverflowError::TimeOverflow)
+    base_ms
+        .checked_add(offset_ms)
+        .ok_or(OverflowError::TimeOverflow)
 }
 
 /// Safe time addition with saturation (clamps at i64::MAX instead of failing)
-/// 
+///
 /// Useful for cases where we want a "far future" time on overflow
 pub fn safe_time_add_saturating(base_ms: i64, offset_ms: i64) -> i64 {
     base_ms.saturating_add(offset_ms)
@@ -137,7 +140,7 @@ mod tests {
         let now = 1640000000000i64;
         let offset = 3600000i64;
         assert_eq!(safe_time_add_saturating(now, offset), now + offset);
-        
+
         // Should saturate at MAX instead of overflowing
         assert_eq!(safe_time_add_saturating(i64::MAX, 1), i64::MAX);
     }

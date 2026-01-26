@@ -85,29 +85,31 @@ pub async fn post_upload_media(
         AppError::new(
             StatusCode::BAD_REQUEST,
             "MEDIA_INVALID_MULTIPART",
-            "Données multipart invalides"
-        ).with_details(serde_json::json!({
+            "Données multipart invalides",
+        )
+        .with_details(serde_json::json!({
             "error": e.to_string(),
             "solution": "Vérifiez que le fichier est correctement encodé"
         }))
     })? {
         let field_name = field.name().unwrap_or("").to_string();
-        
+
         if field_name == "file" {
             filename = field.file_name().map(|s| s.to_string());
             content_type = field.content_type().map(|s| s.to_string());
-            
+
             let data = field.bytes().await.map_err(|e| {
                 AppError::new(
                     StatusCode::BAD_REQUEST,
                     "MEDIA_READ_ERROR",
-                    "Échec de lecture des données du fichier"
-                ).with_details(serde_json::json!({
+                    "Échec de lecture des données du fichier",
+                )
+                .with_details(serde_json::json!({
                     "error": e.to_string(),
                     "solution": "Réessayez l'upload du fichier"
                 }))
             })?;
-            
+
             file_data = Some(data.to_vec());
         }
     }
@@ -117,8 +119,9 @@ pub async fn post_upload_media(
         AppError::new(
             StatusCode::BAD_REQUEST,
             "MEDIA_NO_FILE",
-            "Aucun fichier fourni"
-        ).with_details(serde_json::json!({
+            "Aucun fichier fourni",
+        )
+        .with_details(serde_json::json!({
             "solution": "Veuillez sélectionner un fichier à uploader"
         }))
     })?;
@@ -127,8 +130,9 @@ pub async fn post_upload_media(
         AppError::new(
             StatusCode::BAD_REQUEST,
             "MEDIA_NO_FILENAME",
-            "Nom de fichier manquant"
-        ).with_details(serde_json::json!({
+            "Nom de fichier manquant",
+        )
+        .with_details(serde_json::json!({
             "solution": "Le fichier doit avoir un nom"
         }))
     })?;
@@ -137,20 +141,23 @@ pub async fn post_upload_media(
         AppError::new(
             StatusCode::BAD_REQUEST,
             "MEDIA_NO_CONTENT_TYPE",
-            "Type de contenu manquant"
-        ).with_details(serde_json::json!({
+            "Type de contenu manquant",
+        )
+        .with_details(serde_json::json!({
             "solution": "Le type de fichier n'a pas pu être détecté"
         }))
     })?;
 
     // Determine media type
     let media_type = get_media_type(&content_type).ok_or_else(|| {
-        let supported_types = "Images (PNG, JPG, GIF, WebP, SVG), Vidéos (MP4, WebM, OGG), Audio (MP3, WAV, OGG)";
+        let supported_types =
+            "Images (PNG, JPG, GIF, WebP, SVG), Vidéos (MP4, WebM, OGG), Audio (MP3, WAV, OGG)";
         AppError::new(
             StatusCode::BAD_REQUEST,
             "MEDIA_UNSUPPORTED",
-            format!("Type de fichier non supporté: {}", content_type)
-        ).with_details(serde_json::json!({
+            format!("Type de fichier non supporté: {}", content_type),
+        )
+        .with_details(serde_json::json!({
             "content_type": content_type,
             "supported_types": supported_types,
             "solution": format!("Utilisez un des formats supportés: {}", supported_types)
@@ -162,12 +169,13 @@ pub async fn post_upload_media(
     if file_data.len() > max_size {
         let size_mb = (file_data.len() as f64) / (1024.0 * 1024.0);
         let max_mb = (max_size as f64) / (1024.0 * 1024.0);
-        
+
         return Err(AppError::new(
             StatusCode::BAD_REQUEST,
             "MEDIA_TOO_LARGE",
-            format!("Fichier trop volumineux: {:.1} MB", size_mb)
-        ).with_details(serde_json::json!({
+            format!("Fichier trop volumineux: {:.1} MB", size_mb),
+        )
+        .with_details(serde_json::json!({
             "file_size_bytes": file_data.len(),
             "file_size_mb": format!("{:.1}", size_mb),
             "max_size_bytes": max_size,
@@ -183,7 +191,11 @@ pub async fn post_upload_media(
     // Create media directory if not exists
     let media_dir = PathBuf::from("data/media");
     fs::create_dir_all(&media_dir).map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "dir_create_failed", format!("Failed to create media directory: {}", e))
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "dir_create_failed",
+            format!("Failed to create media directory: {}", e),
+        )
     })?;
 
     // Save file
@@ -191,20 +203,32 @@ pub async fn post_upload_media(
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("bin");
-    
+
     let file_path = media_dir.join(format!("{}.{}", media_id, file_extension));
-    
+
     let mut file = fs::File::create(&file_path).map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "file_create_failed", format!("Failed to create file: {}", e))
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "file_create_failed",
+            format!("Failed to create file: {}", e),
+        )
     })?;
-    
+
     file.write_all(&file_data).map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "file_write_failed", format!("Failed to write file: {}", e))
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "file_write_failed",
+            format!("Failed to write file: {}", e),
+        )
     })?;
 
     // Store in database
     let conn = state.db.get().map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database connection error: {}", e))
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            format!("Database connection error: {}", e),
+        )
     })?;
 
     conn.execute(
@@ -240,7 +264,11 @@ pub async fn get_media(
     Path(media_id): Path<String>,
 ) -> Result<Response, AppError> {
     let conn = state.db.get().map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database connection error: {}", e))
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            format!("Database connection error: {}", e),
+        )
     })?;
 
     let row = conn
@@ -257,7 +285,11 @@ pub async fn get_media(
         )
         .optional()
         .map_err(|e| {
-            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database query error: {}", e))
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                format!("Database query error: {}", e),
+            )
         })?
         .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Media not found"))?;
 
@@ -265,14 +297,20 @@ pub async fn get_media(
 
     // Read file
     let file_data = fs::read(&path).map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "file_read_failed", format!("Failed to read file: {}", e))
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "file_read_failed",
+            format!("Failed to read file: {}", e),
+        )
     })?;
 
     // Return file with appropriate headers
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
-        content_type.parse().unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
+        content_type
+            .parse()
+            .unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
     );
     headers.insert(
         header::CONTENT_DISPOSITION,
@@ -291,7 +329,11 @@ pub async fn delete_media(
     Path(media_id): Path<String>,
 ) -> Result<StatusCode, AppError> {
     let conn = state.db.get().map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database connection error: {}", e))
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "db_error",
+            format!("Database connection error: {}", e),
+        )
     })?;
 
     // Check if media exists and user has permission
@@ -299,16 +341,15 @@ pub async fn delete_media(
         .query_row(
             "SELECT path, created_by_user_id FROM media WHERE media_id = ?1",
             params![&media_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<i64>>(1)?,
-                ))
-            },
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?)),
         )
         .optional()
         .map_err(|e| {
-            AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_error", format!("Database query error: {}", e))
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_error",
+                format!("Database query error: {}", e),
+            )
         })?
         .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Media not found"))?;
 
@@ -317,7 +358,11 @@ pub async fn delete_media(
     // Only allow deletion by creator or admin
     if let Some(creator_id) = created_by {
         if creator_id != auth.user_id && auth.role != crate::models::Role::Admin {
-            return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "You don't have permission to delete this media"));
+            return Err(AppError::new(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "You don't have permission to delete this media",
+            ));
         }
     }
 
@@ -327,13 +372,14 @@ pub async fn delete_media(
     }
 
     // Delete database record
-    conn.execute(
-        "DELETE FROM media WHERE media_id = ?1",
-        params![&media_id],
-    )
-    .map_err(|e| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "db_delete_failed", format!("Failed to delete media record: {}", e))
-    })?;
+    conn.execute("DELETE FROM media WHERE media_id = ?1", params![&media_id])
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "db_delete_failed",
+                format!("Failed to delete media record: {}", e),
+            )
+        })?;
 
     Ok(StatusCode::NO_CONTENT)
 }

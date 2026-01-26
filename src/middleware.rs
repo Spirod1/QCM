@@ -26,7 +26,8 @@ pub mod request_id {
                 let mut resp = next.run(req).await;
                 resp.headers_mut().insert(
                     HeaderName::from_static("x-request-id"),
-                    HeaderValue::from_str(&rid).unwrap_or_else(|_| HeaderValue::from_static("req_invalid")),
+                    HeaderValue::from_str(&rid)
+                        .unwrap_or_else(|_| HeaderValue::from_static("req_invalid")),
                 );
                 resp
             })
@@ -37,7 +38,6 @@ pub mod request_id {
         REQUEST_ID.try_with(|s| s.clone()).ok()
     }
 }
-
 
 pub async fn security_headers<B>(
     State(state): State<crate::state::AppState>,
@@ -77,14 +77,15 @@ pub async fn security_headers<B>(
     let csp = "default-src 'self';         script-src 'self';         object-src 'none';         base-uri 'none';         frame-ancestors 'none';         connect-src 'self' ws: wss:;         style-src 'self';         img-src 'self' data: blob:;         worker-src 'self';         form-action 'self'";
     resp.headers_mut().insert(
         HeaderName::from_static("content-security-policy"),
-        HeaderValue::from_str(csp).unwrap_or_else(|_| HeaderValue::from_static("default-src 'self'")),
+        HeaderValue::from_str(csp)
+            .unwrap_or_else(|_| HeaderValue::from_static("default-src 'self'")),
     );
 
     resp
 }
 
 pub mod rate_limit {
-    
+
     use crate::error::AppError;
     use axum::http::{HeaderMap, StatusCode};
     use std::collections::HashMap;
@@ -226,7 +227,6 @@ pub mod rate_limit {
         check(&format!("exam:autosave:{attempt_id}:{ip}"), 10.0, 1.0, 1.0)
     }
 }
-
 
 /// Strict Origin check for mutating requests (defense-in-depth; CSRF).
 pub async fn origin_check<B>(

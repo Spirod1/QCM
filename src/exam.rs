@@ -1,10 +1,10 @@
 #![allow(dead_code)]
 
 use crate::error::AppError;
-use crate::exam_state::{AttemptState, require_state};
+use crate::exam_state::{require_state, AttemptState};
 use crate::models::*;
-use crate::util::{b64_std_encode, b64_std_decode, b64url_encode, now_ms};
 use crate::state::AppState;
+use crate::util::{b64_std_decode, b64_std_encode, b64url_encode, now_ms};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -16,11 +16,9 @@ use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-
 fn status_locked() -> StatusCode {
     StatusCode::from_u16(423).expect("valid status code")
 }
-
 
 pub fn router() -> axum::Router<crate::state::AppState> {
     use axum::routing::{get, post};
@@ -33,7 +31,10 @@ pub fn router() -> axum::Router<crate::state::AppState> {
         .route("/exam/:exam_version_id/ready", post(post_ready))
         .route("/exam/:exam_version_id/status", get(get_status))
         .route("/exam/:exam_version_id/resume", post(post_resume))
-        .route("/exam/:exam_version_id/unlock_window", post(post_unlock_window))
+        .route(
+            "/exam/:exam_version_id/unlock_window",
+            post(post_unlock_window),
+        )
         .route("/exam/:exam_version_id/item", get(get_exam_item))
         .route("/exam/:exam_version_id/heartbeat", post(post_heartbeat))
         .route("/exam/:exam_version_id/autosave", post(post_autosave))
@@ -49,10 +50,12 @@ pub async fn get_public_keys(
     let mut ring: Vec<Ed25519PublicKeyEntry> = state
         .verifying_keyring
         .iter()
-        .map(|(kid, vk): (&String, &ed25519_dalek::VerifyingKey)| Ed25519PublicKeyEntry {
-            kid: kid.clone(),
-            public_key_b64: b64_std_encode(vk.as_bytes()),
-        })
+        .map(
+            |(kid, vk): (&String, &ed25519_dalek::VerifyingKey)| Ed25519PublicKeyEntry {
+                kid: kid.clone(),
+                public_key_b64: b64_std_encode(vk.as_bytes()),
+            },
+        )
         .collect();
     ring.sort_by(|a, b| a.kid.cmp(&b.kid));
 
@@ -62,7 +65,6 @@ pub async fn get_public_keys(
         ed25519_keyring: Some(ring),
     }))
 }
-
 
 pub async fn get_public_exams(
     State(state): State<crate::state::AppState>,
@@ -130,7 +132,16 @@ pub async fn get_status(
         .optional()
         .map_err(internal_err)?;
 
-    let (attempt_id, state_s, started_at_ms, sealed_at_ms, sealed_reason, max_progress, last_server_ack_seq, violations) =
+    let (
+        attempt_id,
+        state_s,
+        started_at_ms,
+        sealed_at_ms,
+        sealed_reason,
+        max_progress,
+        last_server_ack_seq,
+        violations,
+    ) =
         row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
 
     let now = now_ms();
@@ -181,12 +192,20 @@ pub async fn get_pack(
         .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Pack not found."))?;
 
     let bytes = fs::read(&pack_path).map_err(|_| {
-        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Cannot read pack file.")
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Cannot read pack file.",
+        )
     })?;
 
     Ok((
         StatusCode::OK,
-        [("content-type", "application/octet-stream"), ("cache-control", "private, max-age=0"), ("pragma", "no-cache")],
+        [
+            ("content-type", "application/octet-stream"),
+            ("cache-control", "private, max-age=0"),
+            ("pragma", "no-cache"),
+        ],
         bytes,
     )
         .into_response())
@@ -225,16 +244,18 @@ pub async fn post_preopen(
         .optional()
         .map_err(internal_err)?;
 
-    let (attempt_id, pack_path_opt, seed_b64, q_order_json, choice_order_json) = if let Some(v) = existing {
+    let (attempt_id, pack_path_opt, seed_b64, q_order_json, choice_order_json) = if let Some(v) =
+        existing
+    {
         v
     } else {
         let attempt_id = format!("att_{}", Uuid::new_v4());
         let attempt_seed = generate_seed_b64();
         let (q_order_json, choice_order_json) = build_attempt_orders(
-            &mut conn, 
-            &exam_version_id, 
-            &attempt_seed, 
-            state.cfg.exam.randomize_questions_default, 
+            &mut conn,
+            &exam_version_id,
+            &attempt_seed,
+            state.cfg.exam.randomize_questions_default,
             state.cfg.exam.max_run_per_tag,
             state.cfg.exam.intelligent_spacing,
             state.cfg.exam.min_tag_spacing,
@@ -245,7 +266,13 @@ pub async fn post_preopen(
             params![attempt_id, exam_version_id, ctx.user_id, now_ms(), attempt_seed, q_order_json, choice_order_json],
         )
         .map_err(internal_err)?;
-        (attempt_id, None, attempt_seed, q_order_json, choice_order_json)
+        (
+            attempt_id,
+            None,
+            attempt_seed,
+            q_order_json,
+            choice_order_json,
+        )
     };
 
     // Ensure pack exists
@@ -280,7 +307,14 @@ pub async fn post_preopen(
 
     let _ = pack_path; // stored
 
-    if let Some(link_id) = crate::access_links::consume_if_present(&state, &mut conn, &headers, &exam_version_id, crate::access_links::Audience::Student, ctx.user_id)? {
+    if let Some(link_id) = crate::access_links::consume_if_present(
+        &state,
+        &mut conn,
+        &headers,
+        &exam_version_id,
+        crate::access_links::Audience::Student,
+        ctx.user_id,
+    )? {
         tracing::info!(%link_id, exam_version_id = %exam_version_id, user_id = %ctx.user_id, "exam access link consumed (student)");
     }
 
@@ -307,7 +341,12 @@ pub async fn post_ready(
     let (_ev_state, incident_mode, duration_ms, _score_visible_to_student) =
         exam_gate_for_ready(&mut conn, &exam_version_id)?;
     if incident_mode {
-        return Err(AppError::new(status_locked(), "incident_mode", "Exam is temporarily locked.").with_retry_after_ms(5000));
+        return Err(AppError::new(
+            status_locked(),
+            "incident_mode",
+            "Exam is temporarily locked.",
+        )
+        .with_retry_after_ms(5000));
     }
 
     let row = conn
@@ -329,7 +368,17 @@ pub async fn post_ready(
         .optional()
         .map_err(internal_err)?;
 
-    let (attempt_id, astate, started_at_opt, max_progress, writer_token_db, hb_secret_db, _last_ack_seq, last_seen_ms_db) = row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+    let (
+        attempt_id,
+        astate,
+        started_at_opt,
+        max_progress,
+        writer_token_db,
+        hb_secret_db,
+        _last_ack_seq,
+        last_seen_ms_db,
+    ) =
+        row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
     let current_state = AttemptState::parse(&astate).ok_or_else(|| {
         AppError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -338,13 +387,20 @@ pub async fn post_ready(
         )
     })?;
     if current_state == AttemptState::Sealed {
-        return Err(AppError::new(status_locked(), "sealed", "Attempt already sealed."));
+        return Err(AppError::new(
+            status_locked(),
+            "sealed",
+            "Attempt already sealed.",
+        ));
     }
     // READY is allowed only on PREOPEN -> ACTIVE, and is idempotent when already ACTIVE.
-    require_state(current_state, &[AttemptState::Preopen, AttemptState::Active])?;
+    require_state(
+        current_state,
+        &[AttemptState::Preopen, AttemptState::Active],
+    )?;
 
-// CDC: server-driven runtime config for client (heartbeat/offline budgets).
-// Step16: this is a pure config+contract exposure (no behavior change by default).
+    // CDC: server-driven runtime config for client (heartbeat/offline budgets).
+    // Step16: this is a pure config+contract exposure (no behavior change by default).
     let client_runtime = crate::models::ClientRuntimeConfig {
         heartbeat_interval_ms: state.cfg.cdc.runtime.heartbeat_interval_ms,
         offline_grace_ms: state.cfg.cdc.runtime.offline_grace_ms,
@@ -357,61 +413,76 @@ pub async fn post_ready(
         environment: state.cfg.cdc.environment.clone(),
     };
 
-if current_state == AttemptState::Active {
-    let now = now_ms();
-    let server_time_offset_ms = now - body.client_now_ms;
+    if current_state == AttemptState::Active {
+        let now = now_ms();
+        let server_time_offset_ms = now - body.client_now_ms;
 
-    let writer_token = writer_token_db.clone().unwrap_or_else(generate_writer_token);
-    let heartbeat_secret_b64 = hb_secret_db.clone().unwrap_or_else(generate_heartbeat_secret_b64);
+        let writer_token = writer_token_db
+            .clone()
+            .unwrap_or_else(generate_writer_token);
+        let heartbeat_secret_b64 = hb_secret_db
+            .clone()
+            .unwrap_or_else(generate_heartbeat_secret_b64);
 
-    // Backfill legacy rows without restarting chrono.
-    if writer_token_db.is_none() || hb_secret_db.is_none() || started_at_opt.is_none() || last_seen_ms_db.is_none() {
-        conn.execute(
-            r#"UPDATE attempts
+        // Backfill legacy rows without restarting chrono.
+        if writer_token_db.is_none()
+            || hb_secret_db.is_none()
+            || started_at_opt.is_none()
+            || last_seen_ms_db.is_none()
+        {
+            conn.execute(
+                r#"UPDATE attempts
                SET writer_token=COALESCE(writer_token, ?1),
                    heartbeat_secret_b64=COALESCE(heartbeat_secret_b64, ?2),
                    started_at_ms=COALESCE(started_at_ms, ?3),
                    last_seen_ms=COALESCE(last_seen_ms, ?4),
                    last_heartbeat_at_ms=COALESCE(last_heartbeat_at_ms, ?4)
                WHERE attempt_id=?5"#,
-            params![writer_token, heartbeat_secret_b64, started_at_opt.unwrap_or(now), now, attempt_id],
-        )
-        .map_err(internal_err)?;
+                params![
+                    writer_token,
+                    heartbeat_secret_b64,
+                    started_at_opt.unwrap_or(now),
+                    now,
+                    attempt_id
+                ],
+            )
+            .map_err(internal_err)?;
+        }
+
+        let started_at_ms = started_at_opt.unwrap_or(now);
+        let unlock = make_unlock_token(&state, &exam_version_id, &attempt_id, 0, max_progress)?;
+        return Ok(Json(ReadyResponse {
+            attempt_id,
+            writer_token,
+            heartbeat_secret_b64,
+            server_now_ms: now,
+            started_at_ms,
+            duration_ms,
+            server_time_offset_ms,
+            window_size: state.cfg.exam.window_size,
+            max_progress,
+            initial_unlock_token: unlock,
+            public_keys: PublicKeysResponse {
+                ed25519_kid: state.cfg.security.ed25519_kid.clone(),
+                ed25519_public_key_b64: b64_std_encode(state.verifying_key.as_bytes()),
+                ed25519_keyring: Some({
+                    let mut ring: Vec<Ed25519PublicKeyEntry> = state
+                        .verifying_keyring
+                        .iter()
+                        .map(|(kid, vk): (&String, &ed25519_dalek::VerifyingKey)| {
+                            Ed25519PublicKeyEntry {
+                                kid: kid.clone(),
+                                public_key_b64: b64_std_encode(vk.as_bytes()),
+                            }
+                        })
+                        .collect();
+                    ring.sort_by(|a, b| a.kid.cmp(&b.kid));
+                    ring
+                }),
+            },
+            client_runtime: Some(client_runtime.clone()),
+        }));
     }
-
-    let started_at_ms = started_at_opt.unwrap_or(now);
-    let unlock = make_unlock_token(&state, &exam_version_id, &attempt_id, 0, max_progress)?;
-    return Ok(Json(ReadyResponse {
-        attempt_id,
-        writer_token,
-        heartbeat_secret_b64,
-        server_now_ms: now,
-        started_at_ms,
-        duration_ms,
-        server_time_offset_ms,
-        window_size: state.cfg.exam.window_size,
-        max_progress,
-        initial_unlock_token: unlock,
-        public_keys: PublicKeysResponse {
-            ed25519_kid: state.cfg.security.ed25519_kid.clone(),
-            ed25519_public_key_b64: b64_std_encode(state.verifying_key.as_bytes()),
-            ed25519_keyring: Some({
-                let mut ring: Vec<Ed25519PublicKeyEntry> = state
-                    .verifying_keyring
-                    .iter()
-                    .map(|(kid, vk): (&String, &ed25519_dalek::VerifyingKey)| Ed25519PublicKeyEntry {
-                        kid: kid.clone(),
-                        public_key_b64: b64_std_encode(vk.as_bytes()),
-                    })
-                    .collect();
-                ring.sort_by(|a, b| a.kid.cmp(&b.kid));
-                ring
-            }),
-        },
-        client_runtime: Some(client_runtime.clone()),
-    }));
-}
-
 
     let now = now_ms();
     let server_time_offset_ms = now - body.client_now_ms;
@@ -456,7 +527,15 @@ if current_state == AttemptState::Active {
                max_progress=?4,
                run_id=COALESCE(run_id, ?7)
            WHERE attempt_id=?5"#,
-        params![started_at_ms, writer_token, now, new_max_progress, attempt_id, heartbeat_secret_b64, run_id_opt],
+        params![
+            started_at_ms,
+            writer_token,
+            now,
+            new_max_progress,
+            attempt_id,
+            heartbeat_secret_b64,
+            run_id_opt
+        ],
     )
     .map_err(internal_err)?;
 
@@ -464,7 +543,8 @@ if current_state == AttemptState::Active {
     let unlock = make_unlock_token(&state, &exam_version_id, &attempt_id, 0, new_max_progress)?;
 
     // Audit
-    let request_id = crate::middleware::request_id::get_current_request_id().unwrap_or_else(|| "req_unknown".to_string());
+    let request_id = crate::middleware::request_id::get_current_request_id()
+        .unwrap_or_else(|| "req_unknown".to_string());
     crate::audit::append_event(
         &mut conn,
         Some(&ctx),
@@ -494,9 +574,11 @@ if current_state == AttemptState::Active {
                 let mut ring: Vec<Ed25519PublicKeyEntry> = state
                     .verifying_keyring
                     .iter()
-                    .map(|(kid, vk): (&String, &ed25519_dalek::VerifyingKey)| Ed25519PublicKeyEntry {
-                        kid: kid.clone(),
-                        public_key_b64: b64_std_encode(vk.as_bytes()),
+                    .map(|(kid, vk): (&String, &ed25519_dalek::VerifyingKey)| {
+                        Ed25519PublicKeyEntry {
+                            kid: kid.clone(),
+                            public_key_b64: b64_std_encode(vk.as_bytes()),
+                        }
                     })
                     .collect();
                 ring.sort_by(|a, b| a.kid.cmp(&b.kid));
@@ -506,7 +588,6 @@ if current_state == AttemptState::Active {
         client_runtime: Some(client_runtime.clone()),
     }))
 }
-
 
 #[derive(serde::Deserialize)]
 struct ResumeRequest {
@@ -544,7 +625,11 @@ async fn post_resume(
         .map_err(internal_err)?;
 
     let (st, max_progress, reason, at_ms) = row.ok_or_else(|| {
-        AppError::new(StatusCode::NOT_FOUND, "attempt_not_found", "Attempt not found.")
+        AppError::new(
+            StatusCode::NOT_FOUND,
+            "attempt_not_found",
+            "Attempt not found.",
+        )
     })?;
 
     if st == "LOCKDOWN" {
@@ -613,8 +698,18 @@ pub async fn post_unlock_window(
                 )
                 .optional()
                 .map_err(internal_err)?;
-            let (state_s, ev_id, user_id, max_progress_idx0, _current_idx0, window_n0, seed_b64, writer_db) =
-                row_opt.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+            let (
+                state_s,
+                ev_id,
+                user_id,
+                max_progress_idx0,
+                _current_idx0,
+                window_n0,
+                seed_b64,
+                writer_db,
+            ) = row_opt.ok_or_else(|| {
+                AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found.")
+            })?;
 
             if ev_id != exam_version_id {
                 return Err(AppError::new(
@@ -641,10 +736,19 @@ pub async fn post_unlock_window(
 
             maybe_flush_heartbeat_ram_best_effort(tx, &body.attempt_id, &state, now);
 
-            let st = crate::exam_state::AttemptState::parse(&state_s)
-                .ok_or_else(|| AppError::new(StatusCode::CONFLICT, "state_conflict", "Invalid attempt state."))?;
+            let st = crate::exam_state::AttemptState::parse(&state_s).ok_or_else(|| {
+                AppError::new(
+                    StatusCode::CONFLICT,
+                    "state_conflict",
+                    "Invalid attempt state.",
+                )
+            })?;
             if st == crate::exam_state::AttemptState::Sealed {
-                return Err(AppError::new(StatusCode::CONFLICT, "state_conflict", "Attempt is sealed."));
+                return Err(AppError::new(
+                    StatusCode::CONFLICT,
+                    "state_conflict",
+                    "Attempt is sealed.",
+                ));
             }
             if st == crate::exam_state::AttemptState::Lockdown {
                 let reason: String = tx
@@ -673,11 +777,19 @@ pub async fn post_unlock_window(
                 .map_err(internal_err)?;
 
             if body.want_idx < 0 || body.want_idx >= total_questions {
-                return Err(AppError::new(StatusCode::BAD_REQUEST, "bad_request", "want_idx out of range."));
+                return Err(AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "bad_request",
+                    "want_idx out of range.",
+                ));
             }
 
             if body.want_idx > max_progress_idx0 + 1 {
-                return Err(AppError::new(StatusCode::CONFLICT, "state_conflict", "Skip not allowed."));
+                return Err(AppError::new(
+                    StatusCode::CONFLICT,
+                    "state_conflict",
+                    "Skip not allowed.",
+                ));
             }
 
             let mut window_n = window_n0;
@@ -728,52 +840,82 @@ pub async fn post_unlock_window(
 
             // Derive per-item keys for the allowed window. Never more than N.
             let seed = crate::util::b64_std_decode(&seed_b64).map_err(|_| {
-                AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Seed decode failed.")
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Seed decode failed.",
+                )
             })?;
             if seed.len() != 32 {
-                return Err(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Bad seed size."));
+                return Err(AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Bad seed size.",
+                ));
             }
             let mut seed32 = [0u8; 32];
             seed32.copy_from_slice(&seed[..32]);
-            let exam_version_key = crate::crypto::derive_exam_version_key(&state.root_secret, &exam_version_id)
-                .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Key derive failed."))?;
-            let attempt_key = crate::crypto::derive_attempt_key(&exam_version_key, &body.attempt_id, &seed32)
-                .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Key derive failed."))?;
+            let exam_version_key =
+                crate::crypto::derive_exam_version_key(&state.root_secret, &exam_version_id)
+                    .map_err(|_| {
+                        AppError::new(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "internal",
+                            "Key derive failed.",
+                        )
+                    })?;
+            let attempt_key =
+                crate::crypto::derive_attempt_key(&exam_version_key, &body.attempt_id, &seed32)
+                    .map_err(|_| {
+                        AppError::new(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "internal",
+                            "Key derive failed.",
+                        )
+                    })?;
 
             let mut items = Vec::new();
             for idx in unlocked_from_idx..=unlocked_to_idx {
-                let wk = crate::crypto::derive_window_key(&attempt_key, idx)
-                    .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Key derive failed."))?;
+                let wk = crate::crypto::derive_window_key(&attempt_key, idx).map_err(|_| {
+                    AppError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "Key derive failed.",
+                    )
+                })?;
                 items.push(UnlockGrantItem {
                     idx,
                     key_material_b64: crate::util::b64_std_encode(&wk),
                 });
             }
 
-            Ok((200, UnlockWindowResponse {
-                attempt_id: body.attempt_id.clone(),
-                current_idx,
-                max_progress_idx,
-                window: WindowRange {
-                    from_idx: unlocked_from_idx,
-                    to_idx: unlocked_to_idx,
-                    n: window_n,
+            Ok((
+                200,
+                UnlockWindowResponse {
+                    attempt_id: body.attempt_id.clone(),
+                    current_idx,
+                    max_progress_idx,
+                    window: WindowRange {
+                        from_idx: unlocked_from_idx,
+                        to_idx: unlocked_to_idx,
+                        n: window_n,
+                    },
+                    unlock: UnlockGrant {
+                        grant_id,
+                        expires_at_ms: now + state.cfg.exam.unlock_token_ttl_ms as i64,
+                        items,
+                    },
                 },
-                unlock: UnlockGrant {
-                    grant_id,
-                    expires_at_ms: now + state.cfg.exam.unlock_token_ttl_ms as i64,
-                    items,
-                },
-            }))
+            ))
         },
     )?;
 
-    if _status == 200 { crate::metrics::inc_exam_unlock_grant(); }
+    if _status == 200 {
+        crate::metrics::inc_exam_unlock_grant();
+    }
 
     Ok(Json(resp))
 }
-
-
 
 #[derive(Debug, serde::Deserialize)]
 struct ItemQuery {
@@ -820,8 +962,18 @@ async fn get_exam_item(
         .optional()
         .map_err(internal_err)?;
 
-    let (attempt_id, state_s, pack_path, from_idx, to_idx, _n, writer_db, lockdown_reason, lockdown_at_ms) =
-        row_opt.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+    let (
+        attempt_id,
+        state_s,
+        pack_path,
+        from_idx,
+        to_idx,
+        _n,
+        writer_db,
+        lockdown_reason,
+        lockdown_at_ms,
+    ) = row_opt
+        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
 
     if writer_db.as_deref() != Some(&writer) {
         return Err(AppError::new(
@@ -831,8 +983,13 @@ async fn get_exam_item(
         ));
     }
 
-    let st = crate::exam_state::AttemptState::parse(&state_s)
-        .ok_or_else(|| AppError::new(StatusCode::CONFLICT, "state_conflict", "Invalid attempt state."))?;
+    let st = crate::exam_state::AttemptState::parse(&state_s).ok_or_else(|| {
+        AppError::new(
+            StatusCode::CONFLICT,
+            "state_conflict",
+            "Invalid attempt state.",
+        )
+    })?;
 
     if st == crate::exam_state::AttemptState::Lockdown {
         return Err(locked_down_error(
@@ -844,7 +1001,11 @@ async fn get_exam_item(
 
     // Bounds check against server-authorized window.
     if q.idx < from_idx || q.idx > to_idx {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Item outside authorized window."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Item outside authorized window.",
+        ));
     }
 
     // Load pack and extract the requested block (idx == block_index).
@@ -857,46 +1018,54 @@ async fn get_exam_item(
     })?;
 
     // Parse EXPK v1 + extract block via native hot-path (C) in normal builds.
-// Access control/window logic remains in Rust (CDC invariant).
-if q.idx < 0 {
-    return Err(AppError::new(StatusCode::BAD_REQUEST, "bad_request", "idx out of range."));
-}
-
-let idx_u32 = q.idx as u32;
-let blk = match crate::native::expk_extract_block(&bytes, idx_u32) {
-    Ok(b) => b,
-    Err(e) => {
-        return match e.kind {
-            crate::native::ExpkErrorKind::OutOfRange => Err(AppError::new(
-                StatusCode::BAD_REQUEST,
-                "bad_request",
-                "idx out of range.",
-            )),
-            crate::native::ExpkErrorKind::BadMagic
-            | crate::native::ExpkErrorKind::BadLen
-            | crate::native::ExpkErrorKind::Malformed
-            | crate::native::ExpkErrorKind::NativeFailed => Err(AppError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "Bad pack.",
-            )),
-        };
+    // Access control/window logic remains in Rust (CDC invariant).
+    if q.idx < 0 {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "idx out of range.",
+        ));
     }
-};
 
-let ct_end = blk.ct_off + blk.ct_len;
-if ct_end > bytes.len() {
-    return Err(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Bad pack."));
-}
-let ct = &bytes[blk.ct_off..ct_end];
+    let idx_u32 = q.idx as u32;
+    let blk = match crate::native::expk_extract_block(&bytes, idx_u32) {
+        Ok(b) => b,
+        Err(e) => {
+            return match e.kind {
+                crate::native::ExpkErrorKind::OutOfRange => Err(AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "bad_request",
+                    "idx out of range.",
+                )),
+                crate::native::ExpkErrorKind::BadMagic
+                | crate::native::ExpkErrorKind::BadLen
+                | crate::native::ExpkErrorKind::Malformed
+                | crate::native::ExpkErrorKind::NativeFailed => Err(AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Bad pack.",
+                )),
+            };
+        }
+    };
 
-Ok(Json(ExamItemResponse {
-    idx: q.idx,
-    nonce_b64: crate::util::b64_std_encode(&blk.nonce),
-    ciphertext_b64: crate::util::b64_std_encode(ct),
-    aad_id: "question_block_v1".to_string(),
-    server_now_ms: now,
-}))
+    let ct_end = blk.ct_off + blk.ct_len;
+    if ct_end > bytes.len() {
+        return Err(AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Bad pack.",
+        ));
+    }
+    let ct = &bytes[blk.ct_off..ct_end];
+
+    Ok(Json(ExamItemResponse {
+        idx: q.idx,
+        nonce_b64: crate::util::b64_std_encode(&blk.nonce),
+        ciphertext_b64: crate::util::b64_std_encode(ct),
+        aad_id: "question_block_v1".to_string(),
+        server_now_ms: now,
+    }))
 }
 pub async fn post_heartbeat(
     State(state): State<AppState>,
@@ -939,8 +1108,8 @@ pub async fn post_heartbeat(
         .optional()
         .map_err(internal_err)?;
 
-    let (astate, writer_db, last_ack_i64, hb_secret_b64_opt, last_visible_idx_db) = row
-        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+    let (astate, writer_db, last_ack_i64, hb_secret_b64_opt, last_visible_idx_db) =
+        row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
 
     let current_state = AttemptState::parse(&astate).ok_or_else(|| {
         AppError::new(
@@ -952,7 +1121,10 @@ pub async fn post_heartbeat(
     if current_state == AttemptState::Sealed {
         return Err(AppError::new(status_locked(), "sealed", "Attempt sealed."));
     }
-    require_state(current_state, &[AttemptState::Active, AttemptState::Lockdown])?;
+    require_state(
+        current_state,
+        &[AttemptState::Active, AttemptState::Lockdown],
+    )?;
 
     if writer_db.as_deref() != Some(&writer) {
         return Err(AppError::new(
@@ -1007,7 +1179,11 @@ pub async fn post_heartbeat(
         body.payload_hash_b64
     );
     let provided = crate::native::b64_decode_32(&body.hmac_b64).map_err(|_| {
-        AppError::new(StatusCode::BAD_REQUEST, "bad_hmac_b64", "Invalid hmac_b64 encoding.")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_hmac_b64",
+            "Invalid hmac_b64 encoding.",
+        )
     })?;
     let expected = crate::crypto::hmac_sha256(&hb_secret, msg.as_bytes());
     if !crate::native::ct_eq_32(&expected, &provided) {
@@ -1102,7 +1278,11 @@ pub async fn post_heartbeat(
             last_ack_seq: body.seq as i64,
             offline_budget_ms: 0,
             dirty: hb_mode != crate::state::HeartbeatDurableMode::Immediate,
-            last_flush_ms: if hb_mode == crate::state::HeartbeatDurableMode::Immediate { now } else { 0 },
+            last_flush_ms: if hb_mode == crate::state::HeartbeatDurableMode::Immediate {
+                now
+            } else {
+                0
+            },
         });
 
     // Durable write on each tick only in "immediate" mode (default, backward compatible).
@@ -1157,7 +1337,11 @@ pub async fn post_autosave(
         return Err(AppError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "autosave_too_large",
-            format!("Too many autosave items: {} > {}", body.answers.len(), state.cfg.limits.max_autosave_items),
+            format!(
+                "Too many autosave items: {} > {}",
+                body.answers.len(),
+                state.cfg.limits.max_autosave_items
+            ),
         ));
     }
 
@@ -1169,70 +1353,77 @@ pub async fn post_autosave(
 
     let path = format!("/exam/{}/autosave", exam_version_id);
 
-// Step26: optional group-commit autosave (batched durable tx) to reduce I/O under load.
-if state.cfg.cdc.durability.autosave_group_commit_enabled {
-    // Fast-path replay (DB idempotency is still the source of truth).
-    if let Some((_status, cached)) = crate::http::idempotency::read_cached_conn::<AutosaveResponse>(
-        &conn,
-        &body.attempt_id,
-        &req_id,
-        "/exam/autosave",
-    )? {
+    // Step26: optional group-commit autosave (batched durable tx) to reduce I/O under load.
+    if state.cfg.cdc.durability.autosave_group_commit_enabled {
+        // Fast-path replay (DB idempotency is still the source of truth).
+        if let Some((_status, cached)) = crate::http::idempotency::read_cached_conn::<
+            AutosaveResponse,
+        >(
+            &conn, &body.attempt_id, &req_id, "/exam/autosave"
+        )? {
+            let total_ms = t0.elapsed().as_millis() as u64;
+            crate::metrics::observe_endpoint_ms("autosave", total_ms);
+            return Ok(Json(cached));
+        }
+
+        let tx = state.autosave_tx.as_ref().ok_or_else(|| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "autosave_queue_missing",
+                "Autosave queue not initialized.",
+            )
+        })?;
+
+        let (respond_to, resp_rx) = tokio::sync::oneshot::channel();
+        let job = crate::autosave_queue::AutosaveJob {
+            attempt_id: body.attempt_id.clone(),
+            exam_version_id: exam_version_id.clone(),
+            ctx: ctx.clone(),
+            writer_token: writer.clone(),
+            request_id: req_id.clone(),
+            body: body.clone(),
+            respond_to,
+        };
+
+        match tx.try_send(job) {
+            Ok(()) => {
+                crate::metrics::inc_autosave_gc("enqueued_total");
+                let new = state
+                    .autosave_gc_queue_depth
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                    + 1;
+                crate::metrics::set_autosave_gc_gauge("queue_depth", new);
+            }
+            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                crate::metrics::inc_autosave_gc("rejected_full_total");
+                return Err(AppError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "server_busy",
+                    "Server busy, retry autosave.",
+                )
+                .with_retry_after_ms(250));
+            }
+            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                return Err(AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "autosave_queue_closed",
+                    "Autosave queue closed.",
+                ));
+            }
+        }
+
+        let resp = resp_rx.await.map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "autosave_writer_dropped",
+                "Autosave writer dropped.",
+            )
+        })??;
+
         let total_ms = t0.elapsed().as_millis() as u64;
         crate::metrics::observe_endpoint_ms("autosave", total_ms);
-        return Ok(Json(cached));
+        return Ok(Json(resp));
     }
-
-    let tx = state
-        .autosave_tx
-        .as_ref()
-        .ok_or_else(|| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "autosave_queue_missing", "Autosave queue not initialized."))?;
-
-    let (respond_to, resp_rx) = tokio::sync::oneshot::channel();
-    let job = crate::autosave_queue::AutosaveJob {
-        attempt_id: body.attempt_id.clone(),
-        exam_version_id: exam_version_id.clone(),
-        ctx: ctx.clone(),
-        writer_token: writer.clone(),
-        request_id: req_id.clone(),
-        body: body.clone(),
-        respond_to,
-    };
-
-    match tx.try_send(job) {
-        Ok(()) => {
-            crate::metrics::inc_autosave_gc("enqueued_total");
-            let new = state
-                .autosave_gc_queue_depth
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                + 1;
-            crate::metrics::set_autosave_gc_gauge("queue_depth", new);
-        }
-        Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-            crate::metrics::inc_autosave_gc("rejected_full_total");
-            return Err(
-                AppError::new(StatusCode::SERVICE_UNAVAILABLE, "server_busy", "Server busy, retry autosave.")
-                    .with_retry_after_ms(250),
-            );
-        }
-        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-            return Err(AppError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "autosave_queue_closed",
-                "Autosave queue closed.",
-            ));
-        }
-    }
-
-    let resp = resp_rx
-        .await
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "autosave_writer_dropped", "Autosave writer dropped."))??;
-
-    let total_ms = t0.elapsed().as_millis() as u64;
-    crate::metrics::observe_endpoint_ms("autosave", total_ms);
-    return Ok(Json(resp));
-}
-
 
     let (_status, resp, _idem) = match crate::http::idempotency::mutate_idempotent::<AutosaveResponse>(
         &mut conn,
@@ -1262,8 +1453,9 @@ if state.cfg.cdc.durability.autosave_group_commit_enabled {
                 .optional()
                 .map_err(internal_err)?;
 
-            let (astate, writer_db, last_client_seq_i64, hb_secret_b64) = row
-                .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+            let (astate, writer_db, last_client_seq_i64, hb_secret_b64) = row.ok_or_else(|| {
+                AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found.")
+            })?;
 
             let current_state = AttemptState::parse(&astate).ok_or_else(|| {
                 AppError::new(
@@ -1275,7 +1467,10 @@ if state.cfg.cdc.durability.autosave_group_commit_enabled {
             if current_state == AttemptState::Sealed {
                 return Err(AppError::new(status_locked(), "sealed", "Attempt sealed."));
             }
-            require_state(current_state, &[AttemptState::Active, AttemptState::Lockdown])?;
+            require_state(
+                current_state,
+                &[AttemptState::Active, AttemptState::Lockdown],
+            )?;
             maybe_flush_heartbeat_ram_best_effort(tx, &body.attempt_id, &state, now);
 
             if writer_db.as_deref() != Some(&writer) {
@@ -1327,7 +1522,11 @@ if state.cfg.cdc.durability.autosave_group_commit_enabled {
                 body.answers.len()
             );
             let provided = crate::native::b64_decode_32(&body.hmac_b64).map_err(|_| {
-                AppError::new(StatusCode::BAD_REQUEST, "bad_hmac_b64", "Invalid hmac_b64 encoding.")
+                AppError::new(
+                    StatusCode::BAD_REQUEST,
+                    "bad_hmac_b64",
+                    "Invalid hmac_b64 encoding.",
+                )
             })?;
             let expected = crate::crypto::hmac_sha256(&hb_secret, msg.as_bytes());
             if !crate::native::ct_eq_32(&expected, &provided) {
@@ -1368,12 +1567,15 @@ if state.cfg.cdc.durability.autosave_group_commit_enabled {
             )
             .map_err(internal_err)?;
 
-            Ok((200, AutosaveResponse {
-                attempt_id: body.attempt_id.clone(),
-                last_server_ack_seq: body.client_seq,
-                server_now_ms: now,
-                request_id: req_id.clone(),
-            }))
+            Ok((
+                200,
+                AutosaveResponse {
+                    attempt_id: body.attempt_id.clone(),
+                    last_server_ack_seq: body.client_seq,
+                    server_now_ms: now,
+                    request_id: req_id.clone(),
+                },
+            ))
         },
     ) {
         Ok(v) => v,
@@ -1382,14 +1584,11 @@ if state.cfg.cdc.durability.autosave_group_commit_enabled {
         }
     };
 
-
     let total_ms = t0.elapsed().as_millis() as u64;
     crate::metrics::observe_endpoint_ms("autosave", total_ms);
 
     Ok(Json(resp))
 }
-
-
 
 async fn post_event(
     State(state): State<AppState>,
@@ -1404,9 +1603,8 @@ async fn post_event(
 
     let mut conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
-let now = crate::util::now_ms();
-enforce_liveness_or_lockdown(&mut conn, &body.attempt_id, now, &state, true)?;
-
+    let now = crate::util::now_ms();
+    enforce_liveness_or_lockdown(&mut conn, &body.attempt_id, now, &state, true)?;
 
     // Validate type early (strict allowlist)
     let allowed = matches!(
@@ -1420,13 +1618,21 @@ enforce_liveness_or_lockdown(&mut conn, &body.attempt_id, now, &state, true)?;
             | "devtools_suspected"
     );
     if !allowed {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "event_type_invalid", "Invalid event_type."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "event_type_invalid",
+            "Invalid event_type.",
+        ));
     }
 
     // meta limits (best-effort)
     let meta_json = body.meta.to_string();
     if meta_json.len() > 4000 {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "meta_too_large", "meta too large."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "meta_too_large",
+            "meta too large.",
+        ));
     }
 
     let row = conn
@@ -1460,7 +1666,10 @@ enforce_liveness_or_lockdown(&mut conn, &body.attempt_id, now, &state, true)?;
     if current_state == AttemptState::Sealed {
         return Err(AppError::new(status_locked(), "sealed", "Attempt sealed."));
     }
-    require_state(current_state, &[AttemptState::Active, AttemptState::Lockdown])?;
+    require_state(
+        current_state,
+        &[AttemptState::Active, AttemptState::Lockdown],
+    )?;
 
     if writer_db.as_deref() != Some(&writer) {
         return Err(AppError::new(
@@ -1471,9 +1680,13 @@ enforce_liveness_or_lockdown(&mut conn, &body.attempt_id, now, &state, true)?;
     }
 
     // Anti-replay / monotone sequencing shared for signed client requests
-    let last_seq: u64 = last_seq_i64
-        .try_into()
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_last_seq", "Invalid last_client_seq."))?;
+    let last_seq: u64 = last_seq_i64.try_into().map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "bad_last_seq",
+            "Invalid last_client_seq.",
+        )
+    })?;
     if body.seq <= last_seq {
         return Err(AppError::new(
             StatusCode::CONFLICT,
@@ -1497,14 +1710,24 @@ enforce_liveness_or_lockdown(&mut conn, &body.attempt_id, now, &state, true)?;
             "Invalid heartbeat secret encoding.",
         )
     })?;
-let msg = format!(
+    let msg = format!(
         "{}|{}|{}|{}",
         body.attempt_id, body.seq, body.event_type, body.event_ts_ms
     );
     let ok = crate::crypto::verify_hmac_sha256_b64(&hb_secret, msg.as_bytes(), &body.hmac_b64)
-        .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "bad_hmac_b64", "Invalid hmac_b64 encoding."))?;
+        .map_err(|_| {
+            AppError::new(
+                StatusCode::BAD_REQUEST,
+                "bad_hmac_b64",
+                "Invalid hmac_b64 encoding.",
+            )
+        })?;
     if !ok {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "invalid_hmac", "Invalid signature."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "invalid_hmac",
+            "Invalid signature.",
+        ));
     }
 
     let now = crate::util::now_ms();
@@ -1583,7 +1806,8 @@ let msg = format!(
             "auto_violation_threshold",
             "auto_seal",
             body.seq,
-        ).await?;
+        )
+        .await?;
 
         // Send exam sealed alert if configured
         if let Some(alert_cfg) = &state.cfg.alerting {
@@ -1627,8 +1851,7 @@ let msg = format!(
     }))
 }
 
-pub async 
-fn do_seal_attempt(
+pub async fn do_seal_attempt(
     conn: &mut rusqlite::Connection,
     state: &crate::state::AppState,
     ctx: &AuthContext,
@@ -1673,7 +1896,9 @@ fn do_seal_attempt(
             )
             .optional()
             .map_err(internal_err)?
-            .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+            .ok_or_else(|| {
+                AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found.")
+            })?;
 
         let receipt_bytes = b64_std_decode(&payload_b64).map_err(|_| {
             AppError::new(
@@ -1682,8 +1907,13 @@ fn do_seal_attempt(
                 "Invalid stored receipt payload.",
             )
         })?;
-        let receipt_json = String::from_utf8(receipt_bytes)
-            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_receipt_payload", "Invalid stored receipt payload."))?;
+        let receipt_json = String::from_utf8(receipt_bytes).map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "bad_receipt_payload",
+                "Invalid stored receipt payload.",
+            )
+        })?;
 
         let score_milli = maybe_student_score_milli(conn, exam_version_id, attempt_id)?;
         let score_visible = score_milli.is_some();
@@ -1698,10 +1928,9 @@ fn do_seal_attempt(
         });
     }
 
-    
-let t0 = std::time::Instant::now();
+    let t0 = std::time::Instant::now();
 
-// Load attempt (pack metadata + seed)
+    // Load attempt (pack metadata + seed)
     let row = conn
         .query_row(
             r#"SELECT state, pack_path, pack_sha256_b64, attempt_seed_b64
@@ -1731,7 +1960,10 @@ let t0 = std::time::Instant::now();
     if current_state == AttemptState::Sealed {
         return Err(AppError::new(status_locked(), "sealed", "Attempt sealed."));
     }
-    require_state(current_state, &[AttemptState::Active, AttemptState::Lockdown])?;
+    require_state(
+        current_state,
+        &[AttemptState::Active, AttemptState::Lockdown],
+    )?;
 
     // Ensure we have pack sha (best-effort). If missing, compute from pack file.
     if pack_sha_b64_opt.is_none() {
@@ -1744,98 +1976,104 @@ let t0 = std::time::Instant::now();
     let pack_sha256_b64 = pack_sha_b64_opt.unwrap_or_else(|| "unknown".to_string());
 
     // Deterministic seed commitment
-    let seed_bytes = b64_std_decode(&seed_b64)
-        .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_seed", "Invalid attempt seed."))?;
+    let seed_bytes = b64_std_decode(&seed_b64).map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "bad_seed",
+            "Invalid attempt seed.",
+        )
+    })?;
     let random_seed_commitment = crate::crypto::sha256_b64(&seed_bytes);
 
     let now = now_ms();
     let resp = crate::db::tx_durable(conn, |tx| {
-
-    // Server-side scoring (no details returned). Stored server-side; no per-question details returned.
-    let current_rev: i64 = tx
-        .query_row(
-            "SELECT current_grade_revision FROM attempts WHERE attempt_id=?1",
-            params![attempt_id],
-            |r| r.get::<_, i64>(0),
+        // Server-side scoring (no details returned). Stored server-side; no per-question details returned.
+        let current_rev: i64 = tx
+            .query_row(
+                "SELECT current_grade_revision FROM attempts WHERE attempt_id=?1",
+                params![attempt_id],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(internal_err)?;
+        let next_rev = current_rev.saturating_add(1);
+        let (score_total_milli, _score_max_milli) =
+            compute_and_store_grade(&tx, exam_version_id, attempt_id, next_rev, "seal_v1")?;
+        tx.execute(
+            "UPDATE attempts SET current_grade_revision=?1 WHERE attempt_id=?2",
+            params![next_rev, attempt_id],
         )
         .map_err(internal_err)?;
-    let next_rev = current_rev.saturating_add(1);
-    let (score_total_milli, _score_max_milli) =
-        compute_and_store_grade(&tx, exam_version_id, attempt_id, next_rev, "seal_v1")?;
-    tx.execute(
-        "UPDATE attempts SET current_grade_revision=?1 WHERE attempt_id=?2",
-        params![next_rev, attempt_id],
-    )
-    .map_err(internal_err)?;
 
-    let score_milli_for_student = if score_visible_to_student(&tx, exam_version_id)? {
-        Some(score_total_milli)
-    } else {
-        None
-    };
+        let score_milli_for_student = if score_visible_to_student(&tx, exam_version_id)? {
+            Some(score_total_milli)
+        } else {
+            None
+        };
 
-
-    // Seal state transition (ACTIVE/LOCKDOWN -> SEALED).
-    let updated = tx
+        // Seal state transition (ACTIVE/LOCKDOWN -> SEALED).
+        let updated = tx
         .execute(
             "UPDATE attempts SET state='SEALED', sealed_at_ms=?1, sealed_reason=?2, last_client_seq=?3, pack_sha256_b64=COALESCE(pack_sha256_b64, ?4) WHERE attempt_id=?5 AND state IN ('ACTIVE','LOCKDOWN')",
             params![now, reason, client_seq as i64, pack_sha256_b64, attempt_id],
         )
         .map_err(internal_err)?;
-    if updated != 1 {
-        return Err(AppError::new(StatusCode::CONFLICT, "seal_failed", "Seal failed (state conflict)."));
-    }
+        if updated != 1 {
+            return Err(AppError::new(
+                StatusCode::CONFLICT,
+                "seal_failed",
+                "Seal failed (state conflict).",
+            ));
+        }
 
-    // Audit
-    let audit_chain_head = crate::audit::append_event(
-        &tx,
-        Some(ctx),
-        &request_id,
-        audit_action,
-        Some("attempt"),
-        Some(attempt_id),
-        &serde_json::json!({"exam_version_id": exam_version_id, "reason": reason}).to_string(),
-    )
-    .map_err(internal_err)?;
-
-    let receipt = ReceiptV1 {
-        schema: "receipt_v1".to_string(),
-        attempt_id: attempt_id.to_string(),
-        exam_version_id: exam_version_id.to_string(),
-        user_id: ctx.user_id,
-        sealed_at_ms: now,
-        score_milli: score_milli_for_student,
-        pack_sha256_b64: pack_sha256_b64.clone(),
-        random_seed_commitment,
-        audit_chain_head,
-    };
-    let receipt_bytes = serde_json::to_vec(&receipt).map_err(internal_err)?;
-    let receipt_json = String::from_utf8(receipt_bytes.clone()).map_err(|_| {
-        AppError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "bad_receipt",
-            "Invalid receipt encoding.",
+        // Audit
+        let audit_chain_head = crate::audit::append_event(
+            &tx,
+            Some(ctx),
+            &request_id,
+            audit_action,
+            Some("attempt"),
+            Some(attempt_id),
+            &serde_json::json!({"exam_version_id": exam_version_id, "reason": reason}).to_string(),
         )
-    })?;
+        .map_err(internal_err)?;
 
-    let payload_b64 = b64_std_encode(&receipt_bytes);
-    let sig_b64 = crate::crypto::sign_ed25519_b64(&state.signing_key, &receipt_bytes);
+        let receipt = ReceiptV1 {
+            schema: "receipt_v1".to_string(),
+            attempt_id: attempt_id.to_string(),
+            exam_version_id: exam_version_id.to_string(),
+            user_id: ctx.user_id,
+            sealed_at_ms: now,
+            score_milli: score_milli_for_student,
+            pack_sha256_b64: pack_sha256_b64.clone(),
+            random_seed_commitment,
+            audit_chain_head,
+        };
+        let receipt_bytes = serde_json::to_vec(&receipt).map_err(internal_err)?;
+        let receipt_json = String::from_utf8(receipt_bytes.clone()).map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "bad_receipt",
+                "Invalid receipt encoding.",
+            )
+        })?;
 
-    tx.execute(
+        let payload_b64 = b64_std_encode(&receipt_bytes);
+        let sig_b64 = crate::crypto::sign_ed25519_b64(&state.signing_key, &receipt_bytes);
+
+        tx.execute(
         "INSERT INTO attempt_seal_receipts(attempt_id, receipt_v, kid, payload_b64, sig_b64, created_at_ms) VALUES(?1,1,?2,?3,?4,?5)",
         params![attempt_id, state.cfg.security.ed25519_kid, payload_b64, sig_b64, now],
     )
     .map_err(internal_err)?;
 
-
-    Ok(SealResponse {
-        receipt_json,
-        receipt_sig_b64: sig_b64,
-        kid: state.cfg.security.ed25519_kid.clone(),
-        score_visible: score_milli_for_student.is_some(),
-        score_milli: score_milli_for_student,
-        request_id,
-    })
+        Ok(SealResponse {
+            receipt_json,
+            receipt_sig_b64: sig_b64,
+            kid: state.cfg.security.ed25519_kid.clone(),
+            score_visible: score_milli_for_student.is_some(),
+            score_milli: score_milli_for_student,
+            request_id,
+        })
     })?;
 
     let total_ms = t0.elapsed().as_millis() as u64;
@@ -1843,8 +2081,6 @@ let t0 = std::time::Instant::now();
 
     Ok(resp)
 }
-
-
 
 pub async fn post_seal(
     State(state): State<AppState>,
@@ -1907,22 +2143,35 @@ pub async fn post_seal(
                     .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
 
                 let receipt_bytes = b64_std_decode(&payload_b64).map_err(|_| {
-                    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_receipt_payload", "Invalid stored receipt payload.")
+                    AppError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "bad_receipt_payload",
+                        "Invalid stored receipt payload.",
+                    )
                 })?;
-                let receipt_json = String::from_utf8(receipt_bytes)
-                    .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_receipt_payload", "Invalid stored receipt payload."))?;
+                let receipt_json = String::from_utf8(receipt_bytes).map_err(|_| {
+                    AppError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "bad_receipt_payload",
+                        "Invalid stored receipt payload.",
+                    )
+                })?;
 
-                let score_milli = maybe_student_score_milli(tx, &exam_version_id, &body.attempt_id)?;
+                let score_milli =
+                    maybe_student_score_milli(tx, &exam_version_id, &body.attempt_id)?;
                 let score_visible = score_milli.is_some();
 
-                return Ok((200, SealResponse {
-                    receipt_json,
-                    receipt_sig_b64: sig_b64,
-                    kid,
-                    score_visible,
-                    score_milli,
-                    request_id: req_id.clone(),
-                }));
+                return Ok((
+                    200,
+                    SealResponse {
+                        receipt_json,
+                        receipt_sig_b64: sig_b64,
+                        kid,
+                        score_visible,
+                        score_milli,
+                        request_id: req_id.clone(),
+                    },
+                ));
             }
 
             // Load attempt + verify ownership/state/writer + get secrets.
@@ -1944,8 +2193,10 @@ pub async fn post_seal(
                 .optional()
                 .map_err(internal_err)?;
 
-            let (astate, writer_db, pack_sha_b64_opt, seed_b64, hb_secret_b64) = row
-                .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found."))?;
+            let (astate, writer_db, pack_sha_b64_opt, seed_b64, hb_secret_b64) =
+                row.ok_or_else(|| {
+                    AppError::new(StatusCode::NOT_FOUND, "not_found", "Attempt not found.")
+                })?;
 
             let current_state = AttemptState::parse(&astate).ok_or_else(|| {
                 AppError::new(
@@ -1957,7 +2208,10 @@ pub async fn post_seal(
             if current_state == AttemptState::Sealed {
                 return Err(AppError::new(status_locked(), "sealed", "Attempt sealed."));
             }
-            require_state(current_state, &[AttemptState::Active, AttemptState::Lockdown])?;
+            require_state(
+                current_state,
+                &[AttemptState::Active, AttemptState::Lockdown],
+            )?;
             maybe_flush_heartbeat_ram_best_effort(tx, &body.attempt_id, &state, now);
 
             if writer_db.as_deref() != Some(&writer) {
@@ -1969,25 +2223,49 @@ pub async fn post_seal(
             }
 
             let hb_secret_b64 = hb_secret_b64.ok_or_else(|| {
-                AppError::new(StatusCode::CONFLICT, "missing_heartbeat_secret", "Attempt not ready (missing heartbeat secret).")
+                AppError::new(
+                    StatusCode::CONFLICT,
+                    "missing_heartbeat_secret",
+                    "Attempt not ready (missing heartbeat secret).",
+                )
             })?;
             let hb_secret = crate::native::b64_decode_32(&hb_secret_b64).map_err(|_| {
-                AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_heartbeat_secret", "Invalid heartbeat secret in DB.")
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "bad_heartbeat_secret",
+                    "Invalid heartbeat secret in DB.",
+                )
             })?;
 
             // HMAC: attempt_id|client_seq|reason
             let msg = format!("{}|{}|{}", body.attempt_id, body.client_seq, body.reason);
-            let ok = crate::crypto::verify_hmac_sha256_b64(&hb_secret, msg.as_bytes(), &body.hmac_b64)
-                .map_err(|_| AppError::new(StatusCode::BAD_REQUEST, "bad_hmac_b64", "Invalid hmac_b64 encoding."))?;
+            let ok =
+                crate::crypto::verify_hmac_sha256_b64(&hb_secret, msg.as_bytes(), &body.hmac_b64)
+                    .map_err(|_| {
+                    AppError::new(
+                        StatusCode::BAD_REQUEST,
+                        "bad_hmac_b64",
+                        "Invalid hmac_b64 encoding.",
+                    )
+                })?;
             if !ok {
-                return Err(AppError::new(StatusCode::FORBIDDEN, "bad_hmac", "Invalid seal signature."));
+                return Err(AppError::new(
+                    StatusCode::FORBIDDEN,
+                    "bad_hmac",
+                    "Invalid seal signature.",
+                ));
             }
 
             let pack_sha256_b64 = pack_sha_b64_opt.unwrap_or_else(|| "unknown".to_string());
 
             // Deterministic seed commitment.
-            let seed_bytes = b64_std_decode(&seed_b64)
-                .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_seed", "Invalid attempt seed."))?;
+            let seed_bytes = b64_std_decode(&seed_b64).map_err(|_| {
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "bad_seed",
+                    "Invalid attempt seed.",
+                )
+            })?;
             let random_seed_commitment = crate::crypto::sha256_b64(&seed_bytes);
 
             // Server-side scoring (no details returned). Stored server-side.
@@ -1999,8 +2277,13 @@ pub async fn post_seal(
                 )
                 .map_err(internal_err)?;
             let next_rev = current_rev.saturating_add(1);
-            let (score_total_milli, _score_max_milli) =
-                compute_and_store_grade(tx, &exam_version_id, &body.attempt_id, next_rev, "seal_v1")?;
+            let (score_total_milli, _score_max_milli) = compute_and_store_grade(
+                tx,
+                &exam_version_id,
+                &body.attempt_id,
+                next_rev,
+                "seal_v1",
+            )?;
             tx.execute(
                 "UPDATE attempts SET current_grade_revision=?1 WHERE attempt_id=?2",
                 params![next_rev, &body.attempt_id],
@@ -2021,7 +2304,11 @@ pub async fn post_seal(
                 )
                 .map_err(internal_err)?;
             if updated != 1 {
-                return Err(AppError::new(StatusCode::CONFLICT, "seal_failed", "Seal failed (state conflict)."));
+                return Err(AppError::new(
+                    StatusCode::CONFLICT,
+                    "seal_failed",
+                    "Seal failed (state conflict).",
+                ));
             }
 
             // Audit (same transaction)
@@ -2032,7 +2319,8 @@ pub async fn post_seal(
                 "seal",
                 Some("attempt"),
                 Some(&body.attempt_id),
-                &serde_json::json!({"exam_version_id": exam_version_id, "reason": body.reason}).to_string(),
+                &serde_json::json!({"exam_version_id": exam_version_id, "reason": body.reason})
+                    .to_string(),
             )
             .map_err(internal_err)?;
 
@@ -2049,7 +2337,11 @@ pub async fn post_seal(
             };
             let receipt_bytes = serde_json::to_vec(&receipt).map_err(internal_err)?;
             let receipt_json = String::from_utf8(receipt_bytes.clone()).map_err(|_| {
-                AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_receipt", "Invalid receipt encoding.")
+                AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "bad_receipt",
+                    "Invalid receipt encoding.",
+                )
             })?;
 
             let payload_b64 = b64_std_encode(&receipt_bytes);
@@ -2061,22 +2353,22 @@ pub async fn post_seal(
             )
             .map_err(internal_err)?;
 
-            Ok((200, SealResponse {
-                receipt_json,
-                receipt_sig_b64: sig_b64,
-                kid: state.cfg.security.ed25519_kid.clone(),
-                score_visible: score_milli_for_student.is_some(),
-                score_milli: score_milli_for_student,
-                request_id: req_id.clone(),
-            }))
+            Ok((
+                200,
+                SealResponse {
+                    receipt_json,
+                    receipt_sig_b64: sig_b64,
+                    kid: state.cfg.security.ed25519_kid.clone(),
+                    score_visible: score_milli_for_student.is_some(),
+                    score_milli: score_milli_for_student,
+                    request_id: req_id.clone(),
+                },
+            ))
         },
     )?;
 
     Ok(Json(resp))
 }
-
-
-
 
 // --- WebSocket for heartbeat/unlock (optional perf-first) ---
 
@@ -2092,7 +2384,12 @@ async fn ws_upgrade(
     Ok(ws.on_upgrade(move |socket| ws_session(state, ctx, exam_version_id, socket)))
 }
 
-async fn ws_session(state: crate::state::AppState, ctx: AuthContext, exam_version_id: String, mut socket: WebSocket) {
+async fn ws_session(
+    state: crate::state::AppState,
+    ctx: AuthContext,
+    exam_version_id: String,
+    mut socket: WebSocket,
+) {
     // protocol: first msg {"type":"auth","data":{"attempt_id":"..","writer_token":"..","seq":1}}
     let first = match socket.recv().await {
         Some(Ok(Message::Text(t))) => t,
@@ -2106,8 +2403,18 @@ async fn ws_session(state: crate::state::AppState, ctx: AuthContext, exam_versio
         let _ = socket.send(Message::Close(None)).await;
         return;
     }
-    let attempt_id = msg.data.get("attempt_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let writer_token = msg.data.get("writer_token").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let attempt_id = msg
+        .data
+        .get("attempt_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let writer_token = msg
+        .data
+        .get("writer_token")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let mut last_seq = msg.data.get("seq").and_then(|v| v.as_i64()).unwrap_or(0);
 
     // verify writer token
@@ -2167,11 +2474,17 @@ async fn ws_session(state: crate::state::AppState, ctx: AuthContext, exam_versio
                     typ: "hb_ack".to_string(),
                     data: json!({"server_now_ms": now}),
                 };
-                let _ = socket.send(Message::Text(serde_json::to_string(&out).unwrap())).await;
+                let _ = socket
+                    .send(Message::Text(serde_json::to_string(&out).unwrap()))
+                    .await;
             }
             "unlock" => {
                 let seq = msg.data.get("seq").and_then(|v| v.as_i64()).unwrap_or(0);
-                let w = msg.data.get("window_index").and_then(|v| v.as_i64()).unwrap_or(0);
+                let w = msg
+                    .data
+                    .get("window_index")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
                 if seq <= last_seq {
                     continue;
                 }
@@ -2188,26 +2501,47 @@ async fn ws_session(state: crate::state::AppState, ctx: AuthContext, exam_versio
                         |r| r.get::<_, i64>(0),
                     )
                     .unwrap_or(-1);
-                let token = match make_unlock_token(&state, &exam_version_id, &attempt_id, w, max_progress) {
-                    Ok(t) => t,
-                    Err(_) => continue,
-                };
+                let token =
+                    match make_unlock_token(&state, &exam_version_id, &attempt_id, w, max_progress)
+                    {
+                        Ok(t) => t,
+                        Err(_) => continue,
+                    };
                 let out = WsServerMsg {
                     typ: "unlock_ok".to_string(),
                     data: serde_json::to_value(token).unwrap_or(json!({})),
                 };
-                let _ = socket.send(Message::Text(serde_json::to_string(&out).unwrap())).await;
+                let _ = socket
+                    .send(Message::Text(serde_json::to_string(&out).unwrap()))
+                    .await;
             }
             "violation" => {
-                let kind = msg.data.get("kind").and_then(|v| v.as_str()).unwrap_or("unknown");
+                let kind = msg
+                    .data
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown");
                 let now = now_ms();
                 let mut conn = match crate::db::conn(&state.db) {
                     Ok(c) => c,
                     Err(_) => continue,
                 };
-                let _ = record_violation(&state, &mut conn, &exam_version_id, &attempt_id, &ctx, kind, &msg.data);
-                let out = WsServerMsg { typ: "violation_ack".to_string(), data: json!({"ok":true,"ts_ms":now}) };
-                let _ = socket.send(Message::Text(serde_json::to_string(&out).unwrap())).await;
+                let _ = record_violation(
+                    &state,
+                    &mut conn,
+                    &exam_version_id,
+                    &attempt_id,
+                    &ctx,
+                    kind,
+                    &msg.data,
+                );
+                let out = WsServerMsg {
+                    typ: "violation_ack".to_string(),
+                    data: json!({"ok":true,"ts_ms":now}),
+                };
+                let _ = socket
+                    .send(Message::Text(serde_json::to_string(&out).unwrap()))
+                    .await;
             }
             _ => {}
         }
@@ -2223,21 +2557,28 @@ fn require_student_ctx(
         .map(|e| e.0)
         .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "unauthorized", "Unauthorized."))?;
     if ctx.role != Role::Student {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden.",
+        ));
     }
     Ok(ctx)
 }
-
-
 
 fn require_writer_token(headers: &HeaderMap) -> Result<String, AppError> {
     headers
         .get("x-writer-token")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string())
-        .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "missing_writer_token", "Missing X-Writer-Token."))
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "missing_writer_token",
+                "Missing X-Writer-Token.",
+            )
+        })
 }
-
 
 fn require_request_id(headers: &HeaderMap) -> Result<String, AppError> {
     let v = headers
@@ -2245,11 +2586,21 @@ fn require_request_id(headers: &HeaderMap) -> Result<String, AppError> {
         .or_else(|| headers.get("X-Request-Id"))
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string())
-        .ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Missing X-Request-Id."))?;
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "Missing X-Request-Id.",
+            )
+        })?;
 
     // Strict: must be UUIDv4
     let u = uuid::Uuid::parse_str(&v).map_err(|_| {
-        AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Invalid X-Request-Id (uuid_v4 required).")
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Invalid X-Request-Id (uuid_v4 required).",
+        )
     })?;
     if u.get_version_num() != 4 {
         return Err(AppError::new(
@@ -2263,10 +2614,12 @@ fn require_request_id(headers: &HeaderMap) -> Result<String, AppError> {
 
 fn generate_writer_token() -> String {
     let mut b = [0u8; 32];
-    { let mut rng = OsRng; rng.fill_bytes(&mut b); }
+    {
+        let mut rng = OsRng;
+        rng.fill_bytes(&mut b);
+    }
     b64url_encode(&b)
 }
-
 
 fn locked_down_error(attempt_id: &str, reason: &str, at_ms: i64) -> AppError {
     AppError::new(
@@ -2314,7 +2667,13 @@ fn enforce_liveness_or_lockdown(
         .map_err(internal_err)?;
 
     let (state_s, last_seen_db, offline_budget_db, lockdown_reason, lockdown_at_ms) = row
-        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "attempt_not_found", "Attempt not found."))?;
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::NOT_FOUND,
+                "attempt_not_found",
+                "Attempt not found.",
+            )
+        })?;
 
     if state_s == "SEALED" || state_s == "AUTO_SEALED" {
         return Ok(());
@@ -2516,7 +2875,9 @@ fn maybe_flush_heartbeat_ram_best_effort(
     }
 
     let snap = state.heartbeat_ram.get(attempt_id).map(|g| g.clone());
-    let Some(s) = snap else { return; };
+    let Some(s) = snap else {
+        return;
+    };
     if !s.dirty {
         return;
     }
@@ -2545,27 +2906,46 @@ fn maybe_flush_heartbeat_ram_best_effort(
 
 fn generate_heartbeat_secret_b64() -> String {
     let mut b = [0u8; 32];
-    { let mut rng = OsRng; rng.fill_bytes(&mut b); }
+    {
+        let mut rng = OsRng;
+        rng.fill_bytes(&mut b);
+    }
     crate::util::b64_std_encode(&b)
 }
 
 fn generate_seed_b64() -> String {
     let mut b = [0u8; 32];
-    { let mut rng = OsRng; rng.fill_bytes(&mut b); }
+    {
+        let mut rng = OsRng;
+        rng.fill_bytes(&mut b);
+    }
     b64_std_encode(&b)
 }
 
 fn decode_seed_b64(seed_b64: &str) -> Result<[u8; 32], AppError> {
-    let raw = b64_std_decode(seed_b64).map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."))?;
+    let raw = b64_std_decode(seed_b64).map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Internal error.",
+        )
+    })?;
     if raw.len() != 32 {
-        return Err(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error."));
+        return Err(AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Internal error.",
+        ));
     }
     let mut arr = [0u8; 32];
     arr.copy_from_slice(&raw);
     Ok(arr)
 }
 
-fn exam_gate_for_preopen(conn: &rusqlite::Connection, exam_version_id: &str) -> Result<(String, bool, i64, bool), AppError> {
+fn exam_gate_for_preopen(
+    conn: &rusqlite::Connection,
+    exam_version_id: &str,
+) -> Result<(String, bool, i64, bool), AppError> {
     let row = conn
         .query_row(
             "SELECT state, incident_mode, duration_ms, score_visible_to_student FROM exam_versions WHERE exam_version_id=?1",
@@ -2577,12 +2957,19 @@ fn exam_gate_for_preopen(conn: &rusqlite::Connection, exam_version_id: &str) -> 
     let (state_s, incident, duration, visible) =
         row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Exam not found."))?;
     if state_s != "ARMED" && state_s != "RUNNING" {
-        return Err(AppError::new(StatusCode::CONFLICT, "exam_not_open", "Exam not open."));
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "exam_not_open",
+            "Exam not open.",
+        ));
     }
     Ok((state_s, incident != 0, duration, visible != 0))
 }
 
-fn exam_gate_for_ready(conn: &rusqlite::Connection, exam_version_id: &str) -> Result<(String, bool, i64, bool), AppError> {
+fn exam_gate_for_ready(
+    conn: &rusqlite::Connection,
+    exam_version_id: &str,
+) -> Result<(String, bool, i64, bool), AppError> {
     let row = conn
         .query_row(
             "SELECT state, incident_mode, duration_ms, score_visible_to_student FROM exam_versions WHERE exam_version_id=?1",
@@ -2594,21 +2981,42 @@ fn exam_gate_for_ready(conn: &rusqlite::Connection, exam_version_id: &str) -> Re
     let (state_s, incident, duration, visible) =
         row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Exam not found."))?;
     if state_s != "RUNNING" {
-        return Err(AppError::new(StatusCode::CONFLICT, "exam_not_running", "Exam not running."));
+        return Err(AppError::new(
+            StatusCode::CONFLICT,
+            "exam_not_running",
+            "Exam not running.",
+        ));
     }
     Ok((state_s, incident != 0, duration, visible != 0))
 }
 
-fn exam_gate_for_unlock(conn: &mut rusqlite::Connection, exam_version_id: &str) -> Result<(String, bool, i64, bool), AppError> {
+fn exam_gate_for_unlock(
+    conn: &mut rusqlite::Connection,
+    exam_version_id: &str,
+) -> Result<(String, bool, i64, bool), AppError> {
     exam_gate_for_ready(conn, exam_version_id)
 }
 
-fn exam_duration_ms(conn: &mut rusqlite::Connection, exam_version_id: &str) -> Result<i64, anyhow::Error> {
-    Ok(conn.query_row("SELECT duration_ms FROM exam_versions WHERE exam_version_id=?1", params![exam_version_id], |r| r.get::<_, i64>(0))?)
+fn exam_duration_ms(
+    conn: &mut rusqlite::Connection,
+    exam_version_id: &str,
+) -> Result<i64, anyhow::Error> {
+    Ok(conn.query_row(
+        "SELECT duration_ms FROM exam_versions WHERE exam_version_id=?1",
+        params![exam_version_id],
+        |r| r.get::<_, i64>(0),
+    )?)
 }
 
-fn question_count(conn: &mut rusqlite::Connection, exam_version_id: &str) -> Result<i64, anyhow::Error> {
-    Ok(conn.query_row("SELECT COUNT(1) FROM questions WHERE exam_version_id=?1", params![exam_version_id], |r| r.get::<_, i64>(0))?)
+fn question_count(
+    conn: &mut rusqlite::Connection,
+    exam_version_id: &str,
+) -> Result<i64, anyhow::Error> {
+    Ok(conn.query_row(
+        "SELECT COUNT(1) FROM questions WHERE exam_version_id=?1",
+        params![exam_version_id],
+        |r| r.get::<_, i64>(0),
+    )?)
 }
 
 fn build_attempt_orders(
@@ -2630,7 +3038,12 @@ fn build_attempt_orders(
         .map_err(internal_err)?;
     let rows = stmt
         .query_map(params![exam_version_id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
         })
         .map_err(internal_err)?;
     let mut qs: Vec<(String, i64, Vec<String>, Vec<String>)> = Vec::new();
@@ -2663,21 +3076,28 @@ fn build_attempt_orders(
         // fixed order by position already
     } else if intelligent_spacing && max_run_per_tag > 0 {
         // CDC §8: Intelligent spacing to avoid clustering
-        let items: Vec<(String, Vec<String>)> = qs.iter().map(|(qid, _pos, tags, _choices)| (qid.clone(), tags.clone())).collect();
+        let items: Vec<(String, Vec<String>)> = qs
+            .iter()
+            .map(|(qid, _pos, tags, _choices)| (qid.clone(), tags.clone()))
+            .collect();
         question_ids = crate::randomize::intelligent_shuffle(&items, seed_arr, min_tag_spacing);
     } else if max_run_per_tag == 0 {
         // pure Fisher–Yates (deterministic)
         crate::randomize::shuffle_fy_in_place(&mut question_ids, seed_arr);
     } else {
         // tag-aware anti-repetition (deterministic "bag")
-        let items: Vec<(String, Vec<String>)> = qs.iter().map(|(qid, _pos, tags, _choices)| (qid.clone(), tags.clone())).collect();
+        let items: Vec<(String, Vec<String>)> = qs
+            .iter()
+            .map(|(qid, _pos, tags, _choices)| (qid.clone(), tags.clone()))
+            .collect();
         question_ids = crate::randomize::tag_bag_order(&items, seed_arr, max_run_per_tag);
     }
 
     // choices order map (qid -> ordered choice ids)
     let mut choice_map = serde_json::Map::new();
     for (qid, _pos, _tags, choice_ids) in qs.iter() {
-        let per_q_seed = crate::crypto::sha256_bytes(&[seed_arr.to_vec(), qid.as_bytes().to_vec()].concat());
+        let per_q_seed =
+            crate::crypto::sha256_bytes(&[seed_arr.to_vec(), qid.as_bytes().to_vec()].concat());
         let seed_u64 = u64::from_le_bytes(per_q_seed[0..8].try_into().unwrap());
         let mut ids = choice_ids.clone();
         crate::randomize::shuffle_with_seed(&mut ids, seed_u64);
@@ -2689,9 +3109,6 @@ fn build_attempt_orders(
         serde_json::to_string(&choice_map).map_err(internal_err)?,
     ))
 }
-
-
-
 
 fn make_unlock_token(
     state: &crate::state::AppState,
@@ -2710,12 +3127,13 @@ fn make_unlock_token(
         )
         .map_err(internal_err)?;
     let seed_bytes = decode_seed_b64(&seed_b64)?;
-    let exam_version_key = crate::crypto::derive_exam_version_key(&state.root_secret, exam_version_id)
-        .map_err(internal_err_any)?;
+    let exam_version_key =
+        crate::crypto::derive_exam_version_key(&state.root_secret, exam_version_id)
+            .map_err(internal_err_any)?;
     let attempt_key = crate::crypto::derive_attempt_key(&exam_version_key, attempt_id, &seed_bytes)
         .map_err(internal_err_any)?;
-    let window_key = crate::crypto::derive_window_key(&attempt_key, window_index)
-        .map_err(internal_err_any)?;
+    let window_key =
+        crate::crypto::derive_window_key(&attempt_key, window_index).map_err(internal_err_any)?;
 
     let now = now_ms();
     let payload = UnlockTokenPayloadV1 {
@@ -2766,7 +3184,11 @@ fn compute_answers_commitment_sha256_b64(
     let mut stmt = conn
         .prepare("SELECT question_index, answer_json FROM attempt_answers WHERE attempt_id=?1")
         .map_err(internal_err)?;
-    let rows = stmt.query_map(params![attempt_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(internal_err)?;
+    let rows = stmt
+        .query_map(params![attempt_id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })
+        .map_err(internal_err)?;
     for row in rows {
         let (idx, aj) = row.map_err(internal_err)?;
         let v: Value = serde_json::from_str(&aj).unwrap_or(json!({}));
@@ -2792,9 +3214,14 @@ fn compute_answers_commitment_sha256_b64(
         let ans = amap.get(&(i as i64)).cloned().unwrap_or(json!({}));
         match qtype.as_str() {
             "MCQ" => {
-                let mut ids: Vec<String> = ans.get("choice_ids")
+                let mut ids: Vec<String> = ans
+                    .get("choice_ids")
                     .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
                     .unwrap_or_else(|| Vec::new());
                 ids.sort();
                 out.extend_from_slice(&(ids.len() as u16).to_le_bytes());
@@ -2806,14 +3233,21 @@ fn compute_answers_commitment_sha256_b64(
             }
             "SCQ" | "TF" => {
                 // accept {"choice_id": "..."} or {"value": true/false} (TF legacy)
-                let mut cid_opt: Option<String> = ans.get("choice_id").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let mut cid_opt: Option<String> = ans
+                    .get("choice_id")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
                 if cid_opt.is_none() && qtype == "TF" {
                     if let Some(v) = ans.get("value").and_then(|v| v.as_bool()) {
                         // map bool to choice_id using choices order: assume labels "Vrai"/"Faux" or index 0/1
-                        let choices: Vec<Value> = serde_json::from_str(choices_json).unwrap_or_default();
+                        let choices: Vec<Value> =
+                            serde_json::from_str(choices_json).unwrap_or_default();
                         let idx = if v { 0 } else { 1 };
                         if let Some(choice) = choices.get(idx) {
-                            cid_opt = choice.get("id").and_then(|x| x.as_str()).map(|s| s.to_string());
+                            cid_opt = choice
+                                .get("id")
+                                .and_then(|x| x.as_str())
+                                .map(|s| s.to_string());
                         }
                     }
                 }
@@ -2872,8 +3306,6 @@ fn maybe_student_score_milli(
     Ok(Some(total))
 }
 
-
-
 pub(crate) fn compute_and_store_grade(
     conn: &rusqlite::Connection,
     exam_version_id: &str,
@@ -2897,7 +3329,11 @@ pub(crate) fn compute_and_store_grade(
     let mut stmt = conn
         .prepare("SELECT question_index, answer_json FROM attempt_answers WHERE attempt_id=?1")
         .map_err(internal_err)?;
-    let rows = stmt.query_map(params![attempt_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(internal_err)?;
+    let rows = stmt
+        .query_map(params![attempt_id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })
+        .map_err(internal_err)?;
     for row in rows {
         let (idx, aj) = row.map_err(internal_err)?;
         let v: Value = serde_json::from_str(&aj).unwrap_or(json!({}));
@@ -2948,26 +3384,55 @@ pub(crate) fn compute_and_store_grade(
     Ok((total, max))
 }
 
-pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i64, student_ans: &Value) -> Result<i64, AppError> {
+pub(crate) fn score_question(
+    qtype: &str,
+    answer_key_json: &str,
+    weight_milli: i64,
+    student_ans: &Value,
+) -> Result<i64, AppError> {
     match qtype {
         "SCQ" => {
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-            let correct_id = correct.get("scq_choice_id").and_then(|v| v.as_str()).unwrap_or("");
-            let chosen = student_ans.get("choice_id").and_then(|v| v.as_str()).unwrap_or("");
-            Ok(if !correct_id.is_empty() && chosen == correct_id { weight_milli } else { 0 })
+            let correct_id = correct
+                .get("scq_choice_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let chosen = student_ans
+                .get("choice_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            Ok(if !correct_id.is_empty() && chosen == correct_id {
+                weight_milli
+            } else {
+                0
+            })
         }
         "TF" => {
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-            let correct_id = correct.get("tf_choice_id").and_then(|v| v.as_str()).unwrap_or("");
-            let chosen = student_ans.get("choice_id").and_then(|v| v.as_str()).unwrap_or("");
-            Ok(if !correct_id.is_empty() && chosen == correct_id { weight_milli } else { 0 })
+            let correct_id = correct
+                .get("tf_choice_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let chosen = student_ans
+                .get("choice_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            Ok(if !correct_id.is_empty() && chosen == correct_id {
+                weight_milli
+            } else {
+                0
+            })
         }
         "MCQ" => {
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
             let correct_ids: Vec<String> = correct
                 .get("mcq_choice_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_else(|| Vec::new());
             if correct_ids.is_empty() {
                 return Ok(0);
@@ -2978,7 +3443,11 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
             let chosen_ids: Vec<String> = student_ans
                 .get("choice_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_else(|| Vec::new());
             let chosen_set: std::collections::HashSet<String> = chosen_ids.into_iter().collect();
 
@@ -2986,8 +3455,12 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
             let wrong_selected = chosen_set.difference(&correct_set).count() as i64;
             let raw = std::cmp::max(0, correct_selected - wrong_selected);
             let mut pts = (weight_milli * raw) / num_correct;
-            if pts < 0 { pts = 0; }
-            if pts > weight_milli { pts = weight_milli; }
+            if pts < 0 {
+                pts = 0;
+            }
+            if pts > weight_milli {
+                pts = weight_milli;
+            }
             Ok(pts)
         }
         "ORD" => {
@@ -2996,29 +3469,38 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
             let correct_ids: Vec<String> = correct
                 .get("ord_ordered_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_else(|| Vec::new());
             if correct_ids.is_empty() {
                 return Ok(0);
             }
-            
+
             let student_ids: Vec<String> = student_ans
                 .get("ordered_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_else(|| Vec::new());
-            
+
             // Validate student answer has correct length
             if student_ids.len() != correct_ids.len() {
                 return Ok(0);
             }
-            
+
             // Count correct positions
-            let correct_positions = correct_ids.iter()
+            let correct_positions = correct_ids
+                .iter()
                 .zip(student_ids.iter())
                 .filter(|(a, b)| a == b)
                 .count() as i64;
-            
+
             let partial_score = (correct_positions * weight_milli) / correct_ids.len() as i64;
             Ok(partial_score)
         }
@@ -3028,14 +3510,31 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
             let accepted_answers: Vec<String> = correct
                 .get("short_accepted_answers")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
                 .unwrap_or_else(|| Vec::new());
-            let case_sensitive = correct.get("short_case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
-            let trim_whitespace = correct.get("short_trim_whitespace").and_then(|v| v.as_bool()).unwrap_or(true);
-            
-            let student_text = student_ans.get("text").and_then(|v| v.as_str()).unwrap_or("");
-            let normalized = if trim_whitespace { student_text.trim() } else { student_text };
-            
+            let case_sensitive = correct
+                .get("short_case_sensitive")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let trim_whitespace = correct
+                .get("short_trim_whitespace")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+
+            let student_text = student_ans
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let normalized = if trim_whitespace {
+                student_text.trim()
+            } else {
+                student_text
+            };
+
             let is_correct = accepted_answers.iter().any(|accepted| {
                 if case_sensitive {
                     accepted == normalized
@@ -3043,32 +3542,39 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
                     accepted.to_lowercase() == normalized.to_lowercase()
                 }
             });
-            
+
             Ok(if is_correct { weight_milli } else { 0 })
         }
         "MATCH" => {
             // Matching: partial credit based on correct pairs
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
             let empty_pairs = vec![];
-            let correct_pairs = correct.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&empty_pairs);
+            let correct_pairs = correct
+                .get("match_pairs")
+                .and_then(|v| v.as_array())
+                .unwrap_or(&empty_pairs);
             if correct_pairs.is_empty() {
                 return Ok(0);
             }
-            
+
             let empty_student_pairs = vec![];
-            let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&empty_student_pairs);
-            
-            let correct_count = correct_pairs.iter()
+            let student_pairs = student_ans
+                .get("pairs")
+                .and_then(|v| v.as_array())
+                .unwrap_or(&empty_student_pairs);
+
+            let correct_count = correct_pairs
+                .iter()
                 .filter(|cp| {
                     let left_id = cp.get("left_id").and_then(|v| v.as_str()).unwrap_or("");
                     let right_id = cp.get("right_id").and_then(|v| v.as_str()).unwrap_or("");
                     student_pairs.iter().any(|sp| {
-                        sp.get("left_id").and_then(|v| v.as_str()).unwrap_or("") == left_id &&
-                        sp.get("right_id").and_then(|v| v.as_str()).unwrap_or("") == right_id
+                        sp.get("left_id").and_then(|v| v.as_str()).unwrap_or("") == left_id
+                            && sp.get("right_id").and_then(|v| v.as_str()).unwrap_or("") == right_id
                     })
                 })
                 .count() as i64;
-            
+
             let partial_score = (correct_count * weight_milli) / correct_pairs.len() as i64;
             Ok(partial_score)
         }
@@ -3076,29 +3582,46 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
             // Fill in the blank: all blanks must be correct
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
             let empty_blanks = vec![];
-            let correct_blanks = correct.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&empty_blanks);
+            let correct_blanks = correct
+                .get("fill_blanks")
+                .and_then(|v| v.as_array())
+                .unwrap_or(&empty_blanks);
             if correct_blanks.is_empty() {
                 return Ok(0);
             }
-            
+
             let empty_student_blanks = vec![];
-            let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&empty_student_blanks);
+            let student_blanks = student_ans
+                .get("blanks")
+                .and_then(|v| v.as_array())
+                .unwrap_or(&empty_student_blanks);
             if student_blanks.len() != correct_blanks.len() {
                 return Ok(0);
             }
-            
+
             let mut correct_count = 0i64;
             for (idx, correct_blank) in correct_blanks.iter().enumerate() {
                 let accepted_answers: Vec<String> = correct_blank
                     .get("accepted_answers")
                     .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
                     .unwrap_or_else(|| Vec::new());
-                let case_sensitive = correct_blank.get("case_sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
-                
+                let case_sensitive = correct_blank
+                    .get("case_sensitive")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+
                 if let Some(student_blank) = student_blanks.get(idx) {
-                    let student_text = student_blank.get("value").and_then(|v| v.as_str()).unwrap_or("").trim();
-                    
+                    let student_text = student_blank
+                        .get("value")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+
                     let is_correct = accepted_answers.iter().any(|accepted| {
                         if case_sensitive {
                             accepted == student_text
@@ -3106,13 +3629,13 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
                             accepted.to_lowercase() == student_text.to_lowercase()
                         }
                     });
-                    
+
                     if is_correct {
                         correct_count += 1;
                     }
                 }
             }
-            
+
             // Partial credit based on correct blanks
             let partial_score = (correct_count * weight_milli) / correct_blanks.len() as i64;
             Ok(partial_score)
@@ -3120,27 +3643,40 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
         "NUMERIC" => {
             // Numeric: check if within tolerance
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-            let correct_value = correct.get("numeric_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let tolerance = correct.get("numeric_tolerance").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let tolerance_type = correct.get("numeric_tolerance_type").and_then(|v| v.as_str()).unwrap_or("Absolute");
-            
-            let student_value = student_ans.get("value").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            let correct_value = correct
+                .get("numeric_value")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let tolerance = correct
+                .get("numeric_tolerance")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let tolerance_type = correct
+                .get("numeric_tolerance_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Absolute");
+
+            let student_value = student_ans
+                .get("value")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(f64::NAN);
             if student_value.is_nan() {
                 return Ok(0);
             }
-            
+
             let is_correct = match tolerance_type {
                 "Percentage" => {
                     // Avoid division by zero: if correct_value is near 0, convert percentage to absolute
                     if correct_value.abs() < 1e-10 {
                         (student_value - correct_value).abs() <= (tolerance / 100.0)
                     } else {
-                        (student_value - correct_value).abs() <= (correct_value.abs() * tolerance / 100.0)
+                        (student_value - correct_value).abs()
+                            <= (correct_value.abs() * tolerance / 100.0)
                     }
-                },
+                }
                 _ => (student_value - correct_value).abs() <= tolerance,
             };
-            
+
             Ok(if is_correct { weight_milli } else { 0 })
         }
         _ => Ok(0),
@@ -3160,10 +3696,18 @@ fn record_violation(
     let now = now_ms();
     let tx = conn.transaction().map_err(internal_err)?;
     let violations: i64 = tx
-        .query_row("SELECT violations FROM attempts WHERE attempt_id=?1", params![attempt_id], |r| r.get(0))
+        .query_row(
+            "SELECT violations FROM attempts WHERE attempt_id=?1",
+            params![attempt_id],
+            |r| r.get(0),
+        )
         .map_err(internal_err)?;
     let new_v = violations + 1;
-    tx.execute("UPDATE attempts SET violations=?1 WHERE attempt_id=?2", params![new_v, attempt_id]).map_err(internal_err)?;
+    tx.execute(
+        "UPDATE attempts SET violations=?1 WHERE attempt_id=?2",
+        params![new_v, attempt_id],
+    )
+    .map_err(internal_err)?;
 
     let event_id = format!("evt_{}", Uuid::new_v4());
     tx.execute(
@@ -3176,7 +3720,14 @@ fn record_violation(
     if (new_v as u32) >= state.cfg.exam.auto_seal_violations_max {
         // best-effort auto seal without client hash
         // (strict: do it in a dedicated function; v1 keeps simple)
-        let _ = auto_seal_attempt(state, tx, exam_version_id, attempt_id, "policy:violations_max", actor);
+        let _ = auto_seal_attempt(
+            state,
+            tx,
+            exam_version_id,
+            attempt_id,
+            "policy:violations_max",
+            actor,
+        );
         return Ok(());
     }
 
@@ -3242,7 +3793,9 @@ fn auto_seal_attempt(
             )
             .map_err(internal_err)?;
 
-        let mut pack_sha256_b64 = pack_sha_b64_opt.clone().unwrap_or_else(|| "unknown".to_string());
+        let mut pack_sha256_b64 = pack_sha_b64_opt
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
         if pack_sha_b64_opt.is_none() {
             if let Some(p) = pack_path_opt.as_deref() {
                 if let Ok(bytes) = fs::read(p) {
@@ -3251,11 +3804,18 @@ fn auto_seal_attempt(
             }
         }
 
-        let seed_bytes = b64_std_decode(&seed_b64)
-            .map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "bad_seed", "Invalid attempt seed."))?;
+        let seed_bytes = b64_std_decode(&seed_b64).map_err(|_| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "bad_seed",
+                "Invalid attempt seed.",
+            )
+        })?;
         let random_seed_commitment = crate::crypto::sha256_b64(&seed_bytes);
 
-        let score_milli_for_student = if score_visible_to_student(&tx, exam_version_id).unwrap_or(false) {
+        let score_milli_for_student = if score_visible_to_student(&tx, exam_version_id)
+            .unwrap_or(false)
+        {
             tx.query_row(
                 "SELECT score_total_milli FROM attempt_grades WHERE attempt_id=?1 AND revision_id=0",
                 params![attempt_id],
@@ -3292,11 +3852,18 @@ fn auto_seal_attempt(
     Ok(())
 }
 
-
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
 }
 
 fn internal_err_any<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
 }

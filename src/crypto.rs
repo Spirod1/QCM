@@ -24,7 +24,6 @@ pub fn sha256_b64(data: &[u8]) -> String {
     b64.encode(sha256_bytes(data))
 }
 
-
 pub fn sha256_hex(data: &[u8]) -> String {
     let bytes = sha256_bytes(data);
     let mut s = String::with_capacity(64);
@@ -108,10 +107,18 @@ pub fn hkdf32_sha256(ikm: &[u8], salt: &[u8], info: &[u8]) -> Result<[u8; 32]> {
 }
 
 pub fn derive_exam_version_key(root_secret: &[u8; 32], exam_version_id: &str) -> Result<[u8; 32]> {
-    hkdf32_sha256(root_secret, exam_version_id.as_bytes(), b"exam_version_key_v1")
+    hkdf32_sha256(
+        root_secret,
+        exam_version_id.as_bytes(),
+        b"exam_version_key_v1",
+    )
 }
 
-pub fn derive_attempt_key(exam_version_key: &[u8; 32], attempt_id: &str, attempt_seed: &[u8; 32]) -> Result<[u8; 32]> {
+pub fn derive_attempt_key(
+    exam_version_key: &[u8; 32],
+    attempt_id: &str,
+    attempt_seed: &[u8; 32],
+) -> Result<[u8; 32]> {
     let mut ikm = Vec::with_capacity(64);
     ikm.extend_from_slice(exam_version_key);
     ikm.extend_from_slice(attempt_seed);
@@ -139,6 +146,8 @@ pub fn verify_ed25519_b64(
     let b64 = base64::engine::general_purpose::STANDARD;
     let sig_bytes = b64.decode(sig_b64.as_bytes()).context("decode sig b64")?;
     let sig = Signature::from_slice(&sig_bytes).context("sig from bytes")?;
-    verifying.verify(payload, &sig).context("verify signature")?;
+    verifying
+        .verify(payload, &sig)
+        .context("verify signature")?;
     Ok(())
 }

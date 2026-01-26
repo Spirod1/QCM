@@ -135,22 +135,53 @@ impl AlertType {
     fn title(&self) -> String {
         match self {
             AlertType::HighErrorRate { current, threshold } => {
-                format!("High Error Rate: {:.2}% (threshold: {:.2}%)", current, threshold)
+                format!(
+                    "High Error Rate: {:.2}% (threshold: {:.2}%)",
+                    current, threshold
+                )
             }
-            AlertType::HighLatency { p99_ms, threshold_ms } => {
+            AlertType::HighLatency {
+                p99_ms,
+                threshold_ms,
+            } => {
                 format!("High Latency: {}ms (threshold: {}ms)", p99_ms, threshold_ms)
             }
-            AlertType::Overload { active_attempts, max } => {
-                format!("System Overload: {} attempts (max: {})", active_attempts, max)
+            AlertType::Overload {
+                active_attempts,
+                max,
+            } => {
+                format!(
+                    "System Overload: {} attempts (max: {})",
+                    active_attempts, max
+                )
             }
-            AlertType::DiskSpaceLow { usage_percent, threshold } => {
-                format!("Low Disk Space: {:.1}% (threshold: {:.1}%)", usage_percent, threshold)
+            AlertType::DiskSpaceLow {
+                usage_percent,
+                threshold,
+            } => {
+                format!(
+                    "Low Disk Space: {:.1}% (threshold: {:.1}%)",
+                    usage_percent, threshold
+                )
             }
-            AlertType::MemoryHigh { usage_percent, threshold } => {
-                format!("High Memory Usage: {:.1}% (threshold: {:.1}%)", usage_percent, threshold)
+            AlertType::MemoryHigh {
+                usage_percent,
+                threshold,
+            } => {
+                format!(
+                    "High Memory Usage: {:.1}% (threshold: {:.1}%)",
+                    usage_percent, threshold
+                )
             }
-            AlertType::SecurityViolation { attempt_id, violation_type, count } => {
-                format!("Security Violation: {} (attempt: {}, count: {})", violation_type, attempt_id, count)
+            AlertType::SecurityViolation {
+                attempt_id,
+                violation_type,
+                count,
+            } => {
+                format!(
+                    "Security Violation: {} (attempt: {}, count: {})",
+                    violation_type, attempt_id, count
+                )
             }
             AlertType::ExamSealed { attempt_id, reason } => {
                 format!("Exam Sealed: {} ({})", attempt_id, reason)

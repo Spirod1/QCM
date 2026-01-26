@@ -1,62 +1,62 @@
 #![allow(dead_code)]
 
 // Use native code modules from library to get proper linkage
-use qcm_server::native;
-use qcm_server::crypto;
-use qcm_server::randomize;
 use qcm_server::alerting;
+use qcm_server::crypto;
+use qcm_server::native;
 use qcm_server::qrcode;
+use qcm_server::randomize;
 
+mod access_links;
+mod accommodations;
 mod admin;
 mod admin_alerts;
 mod analytics;
 mod audit;
 mod auth;
-mod access_links;
+mod autosave_queue;
 mod config;
 mod db;
 mod error;
 mod exam;
-mod exam_state;
 mod exam_schedule;
-mod autosave_queue;
+mod exam_state;
 mod grader;
-mod media;
-mod middleware;
-mod metrics;
-mod overload;
 mod http;
-mod models;
+mod media;
+mod metrics;
 mod mfa;
+mod middleware;
+mod models;
 mod ops;
+mod overload;
 mod pack;
+mod runs;
+mod srs;
+mod sso;
 mod training;
 mod util;
-mod srs;
-mod accommodations;
-mod sso;
-mod runs;
 
+use crate::util::{b64_std_decode, b64_std_encode};
 use anyhow::{Context, Result};
-use axum::routing::{get, post};
-use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::Router;
 use clap::{Parser, Subcommand};
+use ed25519_dalek::{SigningKey, VerifyingKey};
+use rand_core::{OsRng, RngCore};
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use time::macros::format_description;
+use time::OffsetDateTime;
 use tokio::signal;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 use tracing::{info, warn};
-use rand_core::{OsRng, RngCore};
-use rusqlite::{params, OptionalExtension};
-use serde_json::{json, Value};
-use ed25519_dalek::{SigningKey, VerifyingKey};
-use crate::util::{b64_std_encode, b64_std_decode};
-use time::OffsetDateTime;
-use time::macros::format_description;
 use uuid::Uuid;
 
 #[derive(Parser, Debug)]
@@ -145,7 +145,6 @@ enum AdminCommand {
         sha256: Option<PathBuf>,
     },
 
-
     /// Key operations (Ed25519 rotation / keyring)
     Keys {
         #[command(subcommand)]
@@ -219,17 +218,19 @@ async fn main() -> Result<()> {
             student_user,
             student_pass,
             with_examples,
-        } => init_cmd(
-            cfg,
-            admin_user.as_deref(),
-            admin_pass.as_deref(),
-            grader_user.as_deref(),
-            grader_pass.as_deref(),
-            student_user.as_deref(),
-            student_pass.as_deref(),
-            with_examples,
-        )
-        .await,
+        } => {
+            init_cmd(
+                cfg,
+                admin_user.as_deref(),
+                admin_pass.as_deref(),
+                grader_user.as_deref(),
+                grader_pass.as_deref(),
+                student_user.as_deref(),
+                student_pass.as_deref(),
+                with_examples,
+            )
+            .await
+        }
         Command::Admin { cmd } => admin_cmd(cfg, cmd).await,
         Command::GenCert { cert, key, host } => gen_cert(&cert, &key, &host).await,
     }
@@ -261,7 +262,7 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
 
     // Step24e: heartbeat idempotency RAM-cache GC (TTL 30s).
     crate::state::spawn_heartbeat_idem_gc(state.clone());
-    
+
     // Start exam runs scheduler (auto-open/auto-close)
     let scheduler_state = state.clone();
     tokio::spawn(async move {
@@ -274,7 +275,8 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
             // Send system startup alert
             let startup_cfg = alert_cfg.clone();
             tokio::spawn(async move {
-                let _ = alerting::send_alert(alerting::AlertType::SystemStartup, &startup_cfg).await;
+                let _ =
+                    alerting::send_alert(alerting::AlertType::SystemStartup, &startup_cfg).await;
             });
 
             // Start background metrics watcher
@@ -315,15 +317,17 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         .merge(admin_alerts::router())
         .merge(srs::router())
         .merge(
-            runs::router()
-                .route_layer(axum::middleware::from_fn_with_state(
-                    state.clone(),
-                    auth::csrf_check,
-                ))
+            runs::router().route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                auth::csrf_check,
+            )),
         )
         .merge(
             media::router()
-                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_grader))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_grader,
+                ))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     auth::csrf_check,
@@ -331,7 +335,10 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         )
         .merge(
             admin::router()
-                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_admin,
+                ))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     auth::csrf_check,
@@ -339,7 +346,10 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         )
         .merge(
             analytics::router()
-                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_admin,
+                ))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     auth::csrf_check,
@@ -347,7 +357,10 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         )
         .merge(
             accommodations::router()
-                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_admin))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_admin,
+                ))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     auth::csrf_check,
@@ -355,7 +368,10 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
         )
         .merge(
             grader::router()
-                .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_grader))
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    auth::require_grader,
+                ))
                 .route_layer(axum::middleware::from_fn_with_state(
                     state.clone(),
                     auth::csrf_check,
@@ -376,11 +392,20 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
             state.clone(),
             http::overload_mw::overload_middleware,
         ))
-        .layer(DefaultBodyLimit::max(state.cfg.limits.max_request_body_bytes))
-        .layer(axum::middleware::from_fn(http::metrics_mw::http_metrics_middleware))
+        .layer(DefaultBodyLimit::max(
+            state.cfg.limits.max_request_body_bytes,
+        ))
+        .layer(axum::middleware::from_fn(
+            http::metrics_mw::http_metrics_middleware,
+        ))
         .layer(TraceLayer::new_for_http())
-        .layer(axum::middleware::from_fn_with_state(state.cfg.clone(), http::security_headers::security_headers_middleware))
-        .layer(axum::middleware::from_fn(middleware::request_id::with_request_id))
+        .layer(axum::middleware::from_fn_with_state(
+            state.cfg.clone(),
+            http::security_headers::security_headers_middleware,
+        ))
+        .layer(axum::middleware::from_fn(
+            middleware::request_id::with_request_id,
+        ))
         .with_state(state.clone());
 
     // Watchdog: offline lock (best-effort)
@@ -399,14 +424,14 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
     let shutdown_alert_state = state.clone();
     tokio::spawn(async move {
         shutdown_signal().await;
-        
+
         // Send shutdown alert before graceful shutdown
         if let Some(alert_cfg) = &shutdown_alert_state.cfg.alerting {
             if alert_cfg.enabled {
                 let _ = alerting::send_alert(alerting::AlertType::SystemShutdown, alert_cfg).await;
             }
         }
-        
+
         shutdown_handle.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
     });
 
@@ -418,12 +443,10 @@ async fn serve(cfg: config::Config, override_freeze: bool) -> Result<()> {
                 key = %tls.key_path.display(),
                 "starting HTTPS"
             );
-            let rustls_config = axum_server::tls_rustls::RustlsConfig::from_pem_file(
-                &tls.cert_path,
-                &tls.key_path,
-            )
-            .await
-            .context("load rustls pem files")?;
+            let rustls_config =
+                axum_server::tls_rustls::RustlsConfig::from_pem_file(&tls.cert_path, &tls.key_path)
+                    .await
+                    .context("load rustls pem files")?;
             axum_server::bind_rustls(addr, rustls_config)
                 .handle(handle.clone())
                 .serve(app.into_make_service())
@@ -483,28 +506,42 @@ async fn init_cmd(
     }
 
     println!("✅ Init terminé.");
-    
+
     if admin_user.is_some() {
         println!(
             "Comptes créés:\n  admin:   {} / {}\n  grader:  {} / {}\n  student: {} / {}",
-            admin_user.unwrap_or("N/A"), admin_pass.unwrap_or("N/A"), 
-            grader_user.unwrap_or("N/A"), grader_pass.unwrap_or("N/A"), 
-            student_user.unwrap_or("N/A"), student_pass.unwrap_or("N/A")
+            admin_user.unwrap_or("N/A"),
+            admin_pass.unwrap_or("N/A"),
+            grader_user.unwrap_or("N/A"),
+            grader_pass.unwrap_or("N/A"),
+            student_user.unwrap_or("N/A"),
+            student_pass.unwrap_or("N/A")
         );
     } else {
-        println!("Aucun compte créé. Utilisez l'interface web pour créer le premier administrateur.");
+        println!(
+            "Aucun compte créé. Utilisez l'interface web pour créer le premier administrateur."
+        );
     }
-    
+
     Ok(())
 }
 
-fn upsert_user(conn: &mut rusqlite::Connection, username: &str, role: &str, password: &str) -> Result<i64> {
+fn upsert_user(
+    conn: &mut rusqlite::Connection,
+    username: &str,
+    role: &str,
+    password: &str,
+) -> Result<i64> {
     let now = util::now_ms();
     let hash = auth::hash_password(password).context("hash password")?;
     let ns = random_ns();
 
     let existing: Option<i64> = conn
-        .query_row("SELECT user_id FROM users WHERE username=?1", params![username], |r| r.get(0))
+        .query_row(
+            "SELECT user_id FROM users WHERE username=?1",
+            params![username],
+            |r| r.get(0),
+        )
         .optional()
         .context("select user")?;
 
@@ -527,7 +564,10 @@ fn upsert_user(conn: &mut rusqlite::Connection, username: &str, role: &str, pass
 
 fn random_ns() -> String {
     let mut b = [0u8; 16];
-    { let mut rng = OsRng; rng.fill_bytes(&mut b); }
+    {
+        let mut rng = OsRng;
+        rng.fill_bytes(&mut b);
+    }
     util::b64url_encode(&b)
 }
 
@@ -540,20 +580,32 @@ fn seed_training_deck(cfg: &config::Config) -> Result<()> {
         return Ok(());
     }
     std::fs::create_dir_all(&cfg.training.public_decks_dir).ok();
-    std::fs::write(&deck_path, include_str!("../data/examples/training_deck_example.json"))?;
+    std::fs::write(
+        &deck_path,
+        include_str!("../data/examples/training_deck_example.json"),
+    )?;
     Ok(())
 }
 
-fn seed_example_exam(cfg: &config::Config, conn: &mut rusqlite::Connection, admin_user_id: i64) -> Result<()> {
+fn seed_example_exam(
+    cfg: &config::Config,
+    conn: &mut rusqlite::Connection,
+    admin_user_id: i64,
+) -> Result<()> {
     // Insert draft if missing
     let draft_raw = include_str!("../data/examples/exam_example_draft.json");
-    let draft: models::ExamDraftV1 = serde_json::from_str(draft_raw).context("parse example exam draft")?;
+    let draft: models::ExamDraftV1 =
+        serde_json::from_str(draft_raw).context("parse example exam draft")?;
 
     // Create exam
     let exam_id = "exam_example_v1".to_string();
     let now = util::now_ms();
     let exists: Option<i64> = conn
-        .query_row("SELECT 1 FROM exams WHERE exam_id=?1", params![exam_id], |r| r.get(0))
+        .query_row(
+            "SELECT 1 FROM exams WHERE exam_id=?1",
+            params![exam_id],
+            |r| r.get(0),
+        )
         .optional()
         .context("check exam exists")?;
     if exists.is_none() {
@@ -572,7 +624,11 @@ fn seed_example_exam(cfg: &config::Config, conn: &mut rusqlite::Connection, admi
     }
 
     // Publish if no versions yet
-    let versions: i64 = conn.query_row("SELECT COUNT(1) FROM exam_versions WHERE exam_id=?1", params![exam_id], |r| r.get(0))?;
+    let versions: i64 = conn.query_row(
+        "SELECT COUNT(1) FROM exam_versions WHERE exam_id=?1",
+        params![exam_id],
+        |r| r.get(0),
+    )?;
     if versions > 0 {
         return Ok(());
     }
@@ -611,27 +667,53 @@ fn seed_example_exam(cfg: &config::Config, conn: &mut rusqlite::Connection, admi
         }
         let answer_key = match qtype.as_str() {
             "SCQ" => {
-                let idx = q.answer.get("scq_index").and_then(|v| v.as_i64()).unwrap_or(0);
-                let cid = choices.get(idx as usize).and_then(|c| c.get("id")).and_then(|v| v.as_str()).unwrap_or("");
+                let idx = q
+                    .answer
+                    .get("scq_index")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let cid = choices
+                    .get(idx as usize)
+                    .and_then(|c| c.get("id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 json!({"scq_choice_id": cid})
             }
             "TF" => {
-                let val = q.answer.get("tf_value").and_then(|v| v.as_bool()).unwrap_or(true);
+                let val = q
+                    .answer
+                    .get("tf_value")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
                 let idx = if val { 0 } else { 1 };
-                let cid = choices.get(idx).and_then(|c| c.get("id")).and_then(|v| v.as_str()).unwrap_or("");
+                let cid = choices
+                    .get(idx)
+                    .and_then(|c| c.get("id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 json!({"tf_choice_id": cid})
             }
             "MCQ" => {
-                let arr = q.answer.get("mcq_indices").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                let arr = q
+                    .answer
+                    .get("mcq_indices")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
                 let mut ids: Vec<String> = Vec::new();
                 for v in arr {
                     if let Some(idx) = v.as_i64() {
-                        if let Some(cid) = choices.get(idx as usize).and_then(|c| c.get("id")).and_then(|v| v.as_str()) {
+                        if let Some(cid) = choices
+                            .get(idx as usize)
+                            .and_then(|c| c.get("id"))
+                            .and_then(|v| v.as_str())
+                        {
                             ids.push(cid.to_string());
                         }
                     }
                 }
-                ids.sort(); ids.dedup();
+                ids.sort();
+                ids.dedup();
                 json!({"mcq_choice_ids": ids})
             }
             _ => json!({}),
@@ -777,7 +859,6 @@ fn spawn_watchdog(state: crate::state::AppState) {
 // state module after main, to avoid circular mod order
 pub mod state;
 
-
 async fn admin_cmd(cfg: config::Config, cmd: AdminCommand) -> Result<()> {
     // Ensure db dir exists
     if let Some(parent) = cfg.db.path.parent() {
@@ -787,13 +868,14 @@ async fn admin_cmd(cfg: config::Config, cmd: AdminCommand) -> Result<()> {
     match cmd {
         AdminCommand::Freeze { cmd } => admin_freeze(cfg, cmd).await,
         AdminCommand::Backup { out, force } => admin_backup(cfg, &out, force).await,
-        AdminCommand::VerifyDb { db, sha256 } => admin_verify_db(cfg, db.as_deref(), sha256.as_deref()).await,
+        AdminCommand::VerifyDb { db, sha256 } => {
+            admin_verify_db(cfg, db.as_deref(), sha256.as_deref()).await
+        }
         AdminCommand::Keys { cmd } => admin_keys(cfg, cmd).await,
         AdminCommand::Rgpd { cmd } => admin_rgpd(cfg, cmd).await,
         AdminCommand::Mfa { cmd } => admin_mfa(cfg, cmd).await,
     }
 }
-
 
 #[derive(Subcommand, Debug)]
 enum KeysCommand {
@@ -807,7 +889,6 @@ enum KeysCommand {
         out: Option<PathBuf>,
     },
 }
-
 
 async fn admin_keys(cfg: config::Config, cmd: KeysCommand) -> Result<()> {
     // Build keyring from config (active seed + historical public keys).
@@ -825,8 +906,12 @@ async fn admin_keys(cfg: config::Config, cmd: KeysCommand) -> Result<()> {
     // Historical keys from config
     let mut hist: Vec<(String, String)> = Vec::new();
     for k in cfg.security.ed25519_verify_keys.iter() {
-        let pk = b64_std_decode(&k.public_key_b64)
-            .with_context(|| format!("decode ed25519_verify_keys public_key_b64 for kid={}", k.kid))?;
+        let pk = b64_std_decode(&k.public_key_b64).with_context(|| {
+            format!(
+                "decode ed25519_verify_keys public_key_b64 for kid={}",
+                k.kid
+            )
+        })?;
         if pk.len() != 32 {
             anyhow::bail!(
                 "ed25519_verify_keys.public_key_b64 for kid={} must decode to 32 bytes",
@@ -895,7 +980,10 @@ async fn admin_keys(cfg: config::Config, cmd: KeysCommand) -> Result<()> {
             out_txt.push_str("# Paste into [security] section of config/config.toml\n\n");
             out_txt.push_str(&format!("ed25519_kid = \"{}\"\n", new_kid));
             out_txt.push_str(&format!("ed25519_seed_b64 = \"{}\"\n", new_seed_b64));
-            out_txt.push_str(&format!("# ed25519_public_key_b64 = \"{}\"\n\n", new_pk_b64));
+            out_txt.push_str(&format!(
+                "# ed25519_public_key_b64 = \"{}\"\n\n",
+                new_pk_b64
+            ));
             out_txt.push_str("# Keep these to verify older receipts/tokens after rotation\n");
             for (kid, pk) in proposed.iter() {
                 out_txt.push_str("\n[[security.ed25519_verify_keys]]\n");
@@ -929,7 +1017,6 @@ enum MfaCommand {
     },
 }
 
-
 async fn admin_rgpd(cfg: config::Config, cmd: RgpdCommand) -> Result<()> {
     let pool = db::new_pool(&cfg.db)?;
     db::run_migrations(&pool, Path::new("db/migrations"))?;
@@ -937,15 +1024,20 @@ async fn admin_rgpd(cfg: config::Config, cmd: RgpdCommand) -> Result<()> {
     let rid = uuid::Uuid::new_v4().to_string();
 
     match cmd {
-        RgpdCommand::ExportUser { user_id, out } => rgpd_export_user(&cfg, &mut conn, &rid, user_id, &out),
-        RgpdCommand::PseudonymizeUser { user_id } => rgpd_pseudonymize_user(&cfg, &mut conn, &rid, user_id),
+        RgpdCommand::ExportUser { user_id, out } => {
+            rgpd_export_user(&cfg, &mut conn, &rid, user_id, &out)
+        }
+        RgpdCommand::PseudonymizeUser { user_id } => {
+            rgpd_pseudonymize_user(&cfg, &mut conn, &rid, user_id)
+        }
         RgpdCommand::DeleteUser { user_id } => rgpd_delete_user(&cfg, &mut conn, &rid, user_id),
-        RgpdCommand::PurgeRetention { dry_run } => rgpd_purge_retention(&cfg, &mut conn, &rid, dry_run),
+        RgpdCommand::PurgeRetention { dry_run } => {
+            rgpd_purge_retention(&cfg, &mut conn, &rid, dry_run)
+        }
     }?;
 
     Ok(())
 }
-
 
 async fn admin_mfa(cfg: config::Config, cmd: MfaCommand) -> Result<()> {
     let pool = db::new_pool(&cfg.db)?;
@@ -960,7 +1052,13 @@ async fn admin_mfa(cfg: config::Config, cmd: MfaCommand) -> Result<()> {
     Ok(())
 }
 
-fn mfa_reset(cfg: &config::Config, conn: &mut rusqlite::Connection, request_id: &str, user_id: i64, force: bool) -> Result<()> {
+fn mfa_reset(
+    cfg: &config::Config,
+    conn: &mut rusqlite::Connection,
+    request_id: &str,
+    user_id: i64,
+    force: bool,
+) -> Result<()> {
     use axum::http::StatusCode;
 
     crate::db::tx_durable_kind(conn, "audit", |tx| {
@@ -1033,7 +1131,13 @@ fn mfa_reset(cfg: &config::Config, conn: &mut rusqlite::Connection, request_id: 
     Ok(())
 }
 
-fn rgpd_export_user(cfg: &config::Config, conn: &mut rusqlite::Connection, request_id: &str, user_id: i64, out: &Path) -> Result<()> {
+fn rgpd_export_user(
+    cfg: &config::Config,
+    conn: &mut rusqlite::Connection,
+    request_id: &str,
+    user_id: i64,
+    out: &Path,
+) -> Result<()> {
     // Read data (no secrets) before writing audit entry.
     let now_ms = crate::util::now_ms();
     let user_row = conn.query_row(
@@ -1053,7 +1157,17 @@ fn rgpd_export_user(cfg: &config::Config, conn: &mut rusqlite::Connection, reque
         },
     ).optional()?;
 
-    let Some((uid, username, role, created_at_ms, anonymized_at_ms, pseudonym, disabled, is_disabled)) = user_row else {
+    let Some((
+        uid,
+        username,
+        role,
+        created_at_ms,
+        anonymized_at_ms,
+        pseudonym,
+        disabled,
+        is_disabled,
+    )) = user_row
+    else {
         anyhow::bail!("rgpd export-user: user_id {} introuvable", user_id);
     };
 
@@ -1075,7 +1189,15 @@ fn rgpd_export_user(cfg: &config::Config, conn: &mut rusqlite::Connection, reque
             ))
         })?;
         for row in rows {
-            let (attempt_id, exam_version_id, state, a_created, started_at, sealed_at, sealed_reason) = row?;
+            let (
+                attempt_id,
+                exam_version_id,
+                state,
+                a_created,
+                started_at,
+                sealed_at,
+                sealed_reason,
+            ) = row?;
             // Grades
             let mut grades: Vec<serde_json::Value> = Vec::new();
             {
@@ -1129,7 +1251,9 @@ fn rgpd_export_user(cfg: &config::Config, conn: &mut rusqlite::Connection, reque
                         "kind": er.get::<_, String>(2)?,
                     }))
                 })?;
-                for e in e_rows { evs.push(e?); }
+                for e in e_rows {
+                    evs.push(e?);
+                }
                 Some(serde_json::Value::Array(evs))
             } else {
                 None
@@ -1186,19 +1310,40 @@ fn rgpd_export_user(cfg: &config::Config, conn: &mut rusqlite::Connection, reque
         "attempts": attempts.len(),
         "include_attempt_events": cfg.rgpd.export_include_attempt_events,
         "include_seal_receipts": cfg.rgpd.export_include_seal_receipts,
-    }).to_string();
+    })
+    .to_string();
 
     crate::db::tx_durable_kind(conn, "audit", |tx| {
-        crate::audit::append_event(&*tx, None, request_id, "rgpd_export_user", Some("user"), Some(&uid.to_string()), &audit_json)
-            .map(|_| ())
-            .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_audit", e.to_string()))
-    }).map_err(|e| anyhow::anyhow!("rgpd export-user audit failed: {} ({})", e.code, e.message))?;
+        crate::audit::append_event(
+            &*tx,
+            None,
+            request_id,
+            "rgpd_export_user",
+            Some("user"),
+            Some(&uid.to_string()),
+            &audit_json,
+        )
+        .map(|_| ())
+        .map_err(|e| {
+            crate::error::AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "rgpd_audit",
+                e.to_string(),
+            )
+        })
+    })
+    .map_err(|e| anyhow::anyhow!("rgpd export-user audit failed: {} ({})", e.code, e.message))?;
 
     println!("RGPD export écrit: {}", out.display());
     Ok(())
 }
 
-fn rgpd_pseudonymize_user(cfg: &config::Config, conn: &mut rusqlite::Connection, request_id: &str, user_id: i64) -> Result<()> {
+fn rgpd_pseudonymize_user(
+    cfg: &config::Config,
+    conn: &mut rusqlite::Connection,
+    request_id: &str,
+    user_id: i64,
+) -> Result<()> {
     if !cfg.rgpd.allow_pseudonymization {
         anyhow::bail!("rgpd pseudonymize-user refusé: cfg.rgpd.allow_pseudonymization=false");
     }
@@ -1244,11 +1389,19 @@ fn rgpd_pseudonymize_user(cfg: &config::Config, conn: &mut rusqlite::Connection,
             .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_audit", e.to_string()))
     }).map_err(|e| anyhow::anyhow!("rgpd pseudonymize-user failed: {} ({})", e.code, e.message))?;
 
-    println!("RGPD pseudonymisation OK: user_id={} => {}", user_id, new_username);
+    println!(
+        "RGPD pseudonymisation OK: user_id={} => {}",
+        user_id, new_username
+    );
     Ok(())
 }
 
-fn rgpd_delete_user(cfg: &config::Config, conn: &mut rusqlite::Connection, request_id: &str, user_id: i64) -> Result<()> {
+fn rgpd_delete_user(
+    cfg: &config::Config,
+    conn: &mut rusqlite::Connection,
+    request_id: &str,
+    user_id: i64,
+) -> Result<()> {
     if !cfg.rgpd.hard_delete_enabled {
         anyhow::bail!("rgpd delete-user refusé: cfg.rgpd.hard_delete_enabled=false (utiliser pseudonymize-user)");
     }
@@ -1256,76 +1409,177 @@ fn rgpd_delete_user(cfg: &config::Config, conn: &mut rusqlite::Connection, reque
     let uid_s = user_id.to_string();
 
     crate::db::tx_durable_kind(conn, "rgpd", |tx| {
-        let row: Option<(String,)> = tx.query_row(
-            "SELECT role FROM users WHERE user_id=?1",
-            params![user_id],
-            |r| Ok((r.get::<_, String>(0)?,)),
-        ).optional().map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_db", e.to_string()))?;
+        let row: Option<(String,)> = tx
+            .query_row(
+                "SELECT role FROM users WHERE user_id=?1",
+                params![user_id],
+                |r| Ok((r.get::<_, String>(0)?,)),
+            )
+            .optional()
+            .map_err(|e| {
+                crate::error::AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "rgpd_db",
+                    e.to_string(),
+                )
+            })?;
 
         let Some((role,)) = row else {
-            return Err(crate::error::AppError::new(StatusCode::NOT_FOUND, "rgpd_user_not_found", format!("user_id {} introuvable", user_id)));
+            return Err(crate::error::AppError::new(
+                StatusCode::NOT_FOUND,
+                "rgpd_user_not_found",
+                format!("user_id {} introuvable", user_id),
+            ));
         };
 
         if role != "student" {
-            return Err(crate::error::AppError::new(StatusCode::FORBIDDEN, "rgpd_delete_forbidden", "hard delete autorisé seulement pour role=student (par défaut)"));
+            return Err(crate::error::AppError::new(
+                StatusCode::FORBIDDEN,
+                "rgpd_delete_forbidden",
+                "hard delete autorisé seulement pour role=student (par défaut)",
+            ));
         }
 
         // Refuse if referenced by RESTRICT entities (publisher/admin actions)
         let restrict_checks = [
-            ("exam_versions.published_by_user_id", "SELECT COUNT(1) FROM exam_versions WHERE published_by_user_id=?1"),
-            ("exam_access_links.created_by_user_id", "SELECT COUNT(1) FROM exam_access_links WHERE created_by_user_id=?1"),
-            ("cohorts.created_by_user_id", "SELECT COUNT(1) FROM cohorts WHERE created_by_user_id=?1"),
-            ("regrade_runs.started_by_user_id", "SELECT COUNT(1) FROM regrade_runs WHERE started_by_user_id=?1"),
+            (
+                "exam_versions.published_by_user_id",
+                "SELECT COUNT(1) FROM exam_versions WHERE published_by_user_id=?1",
+            ),
+            (
+                "exam_access_links.created_by_user_id",
+                "SELECT COUNT(1) FROM exam_access_links WHERE created_by_user_id=?1",
+            ),
+            (
+                "cohorts.created_by_user_id",
+                "SELECT COUNT(1) FROM cohorts WHERE created_by_user_id=?1",
+            ),
+            (
+                "regrade_runs.started_by_user_id",
+                "SELECT COUNT(1) FROM regrade_runs WHERE started_by_user_id=?1",
+            ),
         ];
         for (label, sql) in restrict_checks {
-            let n: i64 = tx.query_row(sql, params![user_id], |r| r.get(0))
-                .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_db", e.to_string()))?;
+            let n: i64 = tx
+                .query_row(sql, params![user_id], |r| r.get(0))
+                .map_err(|e| {
+                    crate::error::AppError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "rgpd_db",
+                        e.to_string(),
+                    )
+                })?;
             if n > 0 {
-                return Err(crate::error::AppError::new(StatusCode::CONFLICT, "rgpd_delete_fk_block", format!("hard delete impossible: références existantes via {}", label)));
+                return Err(crate::error::AppError::new(
+                    StatusCode::CONFLICT,
+                    "rgpd_delete_fk_block",
+                    format!(
+                        "hard delete impossible: références existantes via {}",
+                        label
+                    ),
+                ));
             }
         }
 
         // Counts for audit
-        let attempts_n: i64 = tx.query_row("SELECT COUNT(1) FROM attempts WHERE user_id=?1", params![user_id], |r| r.get(0))
-            .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_db", e.to_string()))?;
+        let attempts_n: i64 = tx
+            .query_row(
+                "SELECT COUNT(1) FROM attempts WHERE user_id=?1",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| {
+                crate::error::AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "rgpd_db",
+                    e.to_string(),
+                )
+            })?;
 
         // Delete dependents that block FK
-        let _ = tx.execute("DELETE FROM exam_access_link_uses WHERE user_id=?1", params![user_id]);
-        let _ = tx.execute("DELETE FROM cohort_members WHERE user_id=?1", params![user_id]);
+        let _ = tx.execute(
+            "DELETE FROM exam_access_link_uses WHERE user_id=?1",
+            params![user_id],
+        );
+        let _ = tx.execute(
+            "DELETE FROM cohort_members WHERE user_id=?1",
+            params![user_id],
+        );
 
         // Training data (server-side) - best-effort
-        let _ = tx.execute("DELETE FROM training_mistakes WHERE user_id=?1", params![user_id]);
-        let _ = tx.execute("DELETE FROM training_sessions WHERE user_id=?1", params![user_id]);
+        let _ = tx.execute(
+            "DELETE FROM training_mistakes WHERE user_id=?1",
+            params![user_id],
+        );
+        let _ = tx.execute(
+            "DELETE FROM training_sessions WHERE user_id=?1",
+            params![user_id],
+        );
 
         // Attempts (cascade removes answers/events/grades/receipts)
         let _ = tx.execute("DELETE FROM attempts WHERE user_id=?1", params![user_id]);
 
         // Sessions (cascade on user delete, but delete early for clarity)
         let _ = tx.execute("DELETE FROM sessions WHERE user_id=?1", params![user_id]);
-        let _ = tx.execute("DELETE FROM pre_mfa_sessions WHERE user_id=?1", params![user_id]);
+        let _ = tx.execute(
+            "DELETE FROM pre_mfa_sessions WHERE user_id=?1",
+            params![user_id],
+        );
 
         // Finally user
-        let del_u = tx.execute("DELETE FROM users WHERE user_id=?1", params![user_id])
-            .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_db", e.to_string()))?;
+        let del_u = tx
+            .execute("DELETE FROM users WHERE user_id=?1", params![user_id])
+            .map_err(|e| {
+                crate::error::AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "rgpd_db",
+                    e.to_string(),
+                )
+            })?;
         if del_u != 1 {
-            return Err(crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_delete_failed", "suppression user inattendue"));
+            return Err(crate::error::AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "rgpd_delete_failed",
+                "suppression user inattendue",
+            ));
         }
 
         let audit_json = json!({
             "user_id": user_id,
             "deleted_attempts": attempts_n,
-        }).to_string();
+        })
+        .to_string();
 
-        crate::audit::append_event(&*tx, None, request_id, "rgpd_delete_user", Some("user"), Some(&uid_s), &audit_json)
-            .map(|_| ())
-            .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_audit", e.to_string()))
-    }).map_err(|e| anyhow::anyhow!("rgpd delete-user failed: {} ({})", e.code, e.message))?;
+        crate::audit::append_event(
+            &*tx,
+            None,
+            request_id,
+            "rgpd_delete_user",
+            Some("user"),
+            Some(&uid_s),
+            &audit_json,
+        )
+        .map(|_| ())
+        .map_err(|e| {
+            crate::error::AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "rgpd_audit",
+                e.to_string(),
+            )
+        })
+    })
+    .map_err(|e| anyhow::anyhow!("rgpd delete-user failed: {} ({})", e.code, e.message))?;
 
     println!("RGPD hard delete OK: user_id={}", user_id);
     Ok(())
 }
 
-fn rgpd_purge_retention(cfg: &config::Config, conn: &mut rusqlite::Connection, request_id: &str, dry_run: bool) -> Result<()> {
+fn rgpd_purge_retention(
+    cfg: &config::Config,
+    conn: &mut rusqlite::Connection,
+    request_id: &str,
+    dry_run: bool,
+) -> Result<()> {
     let now_ms = crate::util::now_ms();
     let cutoff_ms: i64 = now_ms - (cfg.rgpd.retention_attempts_days as i64) * 24 * 60 * 60 * 1000;
 
@@ -1340,8 +1594,15 @@ fn rgpd_purge_retention(cfg: &config::Config, conn: &mut rusqlite::Connection, r
             "SELECT COUNT(1) FROM attempts WHERE COALESCE(sealed_at_ms, created_at_ms) < ?1 {}",
             state_filter
         );
-        let to_del: i64 = tx.query_row(&sql_count, params![cutoff_ms], |r| r.get(0))
-            .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_db", e.to_string()))?;
+        let to_del: i64 = tx
+            .query_row(&sql_count, params![cutoff_ms], |r| r.get(0))
+            .map_err(|e| {
+                crate::error::AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "rgpd_db",
+                    e.to_string(),
+                )
+            })?;
 
         let mut deleted_attempts: i64 = 0;
         if !dry_run {
@@ -1349,8 +1610,13 @@ fn rgpd_purge_retention(cfg: &config::Config, conn: &mut rusqlite::Connection, r
                 "DELETE FROM attempts WHERE COALESCE(sealed_at_ms, created_at_ms) < ?1 {}",
                 state_filter
             );
-            deleted_attempts = tx.execute(&sql_del, params![cutoff_ms])
-                .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_db", e.to_string()))? as i64;
+            deleted_attempts = tx.execute(&sql_del, params![cutoff_ms]).map_err(|e| {
+                crate::error::AppError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "rgpd_db",
+                    e.to_string(),
+                )
+            })? as i64;
         }
 
         // v1: audit_log is append-only chained; deleting rows would break chain verification.
@@ -1365,17 +1631,39 @@ fn rgpd_purge_retention(cfg: &config::Config, conn: &mut rusqlite::Connection, r
             "deleted_attempts": deleted_attempts,
             "retention_audit_days": cfg.rgpd.retention_audit_days,
             "deleted_audit_rows": deleted_audit_rows,
-        }).to_string();
+        })
+        .to_string();
 
-        crate::audit::append_event(&*tx, None, request_id, "rgpd_purge_retention", Some("ops"), None, &audit_json)
-            .map(|_| ())
-            .map_err(|e| crate::error::AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "rgpd_audit", e.to_string()))
-    }).map_err(|e| anyhow::anyhow!("rgpd purge-retention failed: {} ({})", e.code, e.message))?;
+        crate::audit::append_event(
+            &*tx,
+            None,
+            request_id,
+            "rgpd_purge_retention",
+            Some("ops"),
+            None,
+            &audit_json,
+        )
+        .map(|_| ())
+        .map_err(|e| {
+            crate::error::AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "rgpd_audit",
+                e.to_string(),
+            )
+        })
+    })
+    .map_err(|e| anyhow::anyhow!("rgpd purge-retention failed: {} ({})", e.code, e.message))?;
 
     if dry_run {
-        println!("RGPD purge-retention (dry-run) OK: cutoff_ms={} (attempts only)", cutoff_ms);
+        println!(
+            "RGPD purge-retention (dry-run) OK: cutoff_ms={} (attempts only)",
+            cutoff_ms
+        );
     } else {
-        println!("RGPD purge-retention OK: cutoff_ms={} (attempts only)", cutoff_ms);
+        println!(
+            "RGPD purge-retention OK: cutoff_ms={} (attempts only)",
+            cutoff_ms
+        );
     }
     Ok(())
 }
@@ -1396,7 +1684,9 @@ async fn admin_freeze(cfg: config::Config, cmd: FreezeCommand) -> Result<()> {
             }
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(mut f) => {
-                    let payload = serde_json::json!({"ts_ms": crate::util::now_ms(), "request_id": rid}).to_string();
+                    let payload =
+                        serde_json::json!({"ts_ms": crate::util::now_ms(), "request_id": rid})
+                            .to_string();
                     let _ = f.write_all(payload.as_bytes());
                     let _ = f.sync_all();
                 }
@@ -1440,7 +1730,11 @@ async fn admin_freeze(cfg: config::Config, cmd: FreezeCommand) -> Result<()> {
                 None,
                 &serde_json::json!({"path": path.display().to_string(), "on": on}).to_string(),
             )?;
-            println!("freeze: {} ({})", if on { "ON" } else { "OFF" }, path.display());
+            println!(
+                "freeze: {} ({})",
+                if on { "ON" } else { "OFF" },
+                path.display()
+            );
         }
     }
     Ok(())
@@ -1460,7 +1754,10 @@ async fn admin_backup(cfg: config::Config, out: &std::path::Path, force: bool) -
         |r| r.get(0),
     )?;
     if active > 0 && !force {
-        bail!("refuse backup: {} active attempts (use --force to override)", active);
+        bail!(
+            "refuse backup: {} active attempts (use --force to override)",
+            active
+        );
     }
 
     let out_tmp = std::path::PathBuf::from(format!("{}.tmp", out.display()));
@@ -1481,7 +1778,10 @@ async fn admin_backup(cfg: config::Config, out: &std::path::Path, force: bool) -
         })();
 
         match res {
-            Ok(()) => { ok = true; break },
+            Ok(()) => {
+                ok = true;
+                break;
+            }
             Err(e) => {
                 let msg = e.to_string();
                 if msg.contains("SQLITE_BUSY") || msg.contains("database is locked") {
@@ -1495,11 +1795,11 @@ async fn admin_backup(cfg: config::Config, out: &std::path::Path, force: bool) -
         }
     }
 
-        if !ok {
+    if !ok {
         anyhow::bail!("backup: failed after retries (SQLITE_BUSY)");
     }
 
-// Atomic-ish replace: on Windows, rename won't replace existing.
+    // Atomic-ish replace: on Windows, rename won't replace existing.
     if out.exists() {
         let _ = fs::remove_file(out);
     }
@@ -1508,7 +1808,10 @@ async fn admin_backup(cfg: config::Config, out: &std::path::Path, force: bool) -
     // sha256
     let bytes = fs::read(out)?;
     let hex = crate::crypto::sha256_hex(&bytes);
-    fs::write(&out_sha, format!("{}  {}\n", hex, out.file_name().unwrap().to_string_lossy()))?;
+    fs::write(
+        &out_sha,
+        format!("{}  {}\n", hex, out.file_name().unwrap().to_string_lossy()),
+    )?;
 
     let rid = uuid::Uuid::new_v4().to_string();
     let _ = crate::audit::append_event(
@@ -1518,14 +1821,23 @@ async fn admin_backup(cfg: config::Config, out: &std::path::Path, force: bool) -
         "backup_primary",
         Some("ops"),
         None,
-        &serde_json::json!({"out": out.display().to_string(), "sha256": hex, "forced": force}).to_string(),
+        &serde_json::json!({"out": out.display().to_string(), "sha256": hex, "forced": force})
+            .to_string(),
     )?;
 
-    println!("backup: OK {} (sha256 -> {})", out.display(), out_sha.display());
+    println!(
+        "backup: OK {} (sha256 -> {})",
+        out.display(),
+        out_sha.display()
+    );
     Ok(())
 }
 
-async fn admin_verify_db(cfg: config::Config, db_override: Option<&std::path::Path>, sha256_file: Option<&std::path::Path>) -> Result<()> {
+async fn admin_verify_db(
+    cfg: config::Config,
+    db_override: Option<&std::path::Path>,
+    sha256_file: Option<&std::path::Path>,
+) -> Result<()> {
     use anyhow::{bail, Context};
     use rusqlite::{Connection, OptionalExtension};
 
@@ -1553,14 +1865,26 @@ async fn admin_verify_db(cfg: config::Config, db_override: Option<&std::path::Pa
     crate::db::init_conn_for_tools(&mut conn, &cfg.db).context("init pragmas")?;
 
     // Tables critical
-    let _: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).context("users table")?;
-    let _: i64 = conn.query_row("SELECT COUNT(*) FROM exams", [], |r| r.get(0)).context("exams table")?;
-    let _: i64 = conn.query_row("SELECT COUNT(*) FROM attempts", [], |r| r.get(0)).context("attempts table")?;
-    let _: i64 = conn.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).context("audit_log table")?;
+    let _: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .context("users table")?;
+    let _: i64 = conn
+        .query_row("SELECT COUNT(*) FROM exams", [], |r| r.get(0))
+        .context("exams table")?;
+    let _: i64 = conn
+        .query_row("SELECT COUNT(*) FROM attempts", [], |r| r.get(0))
+        .context("attempts table")?;
+    let _: i64 = conn
+        .query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0))
+        .context("audit_log table")?;
 
     // Audit chain head readable
     let head: Option<String> = conn
-        .query_row("SELECT head_hash FROM audit_chain_state WHERE id=1", [], |r| r.get(0))
+        .query_row(
+            "SELECT head_hash FROM audit_chain_state WHERE id=1",
+            [],
+            |r| r.get(0),
+        )
         .optional()
         .context("audit_chain_state")?;
     if head.is_none() {

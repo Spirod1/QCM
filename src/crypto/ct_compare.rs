@@ -1,5 +1,5 @@
 //! Constant-time comparison utilities
-//! 
+//!
 //! Uses native ASM/C implementations via FFI for maximum security.
 //! Prevents timing attacks on cryptographic operations.
 
@@ -26,7 +26,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
-    
+
     #[cfg(all(target_arch = "x86_64", qcm_native_asm_enabled))]
     {
         if std::arch::is_x86_feature_detected!("avx2") && a.len() <= 64 {
@@ -35,7 +35,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
             }
         }
     }
-    
+
     // Fallback to C implementation or pure Rust
     #[cfg(qcm_native_c_enabled)]
     {
@@ -43,7 +43,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
             return ct_compare_bytes(a.as_ptr(), b.as_ptr(), a.len()) == 1;
         }
     }
-    
+
     #[cfg(not(qcm_native_c_enabled))]
     {
         // Pure Rust fallback
@@ -64,7 +64,7 @@ pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
             return ct_compare_32(a.as_ptr(), b.as_ptr()) == 1;
         }
     }
-    
+
     #[cfg(not(qcm_native_c_enabled))]
     {
         // Pure Rust fallback

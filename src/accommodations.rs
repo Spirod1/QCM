@@ -1,5 +1,5 @@
 //! User Accommodations Module (CDC §28)
-//! 
+//!
 //! Provides accessibility accommodations for users with special needs.
 
 #![allow(dead_code)]
@@ -72,12 +72,12 @@ impl AccommodationRequest {
 }
 
 /// Get adjusted duration based on user accommodations
-/// 
+///
 /// # Arguments
 /// * `base_ms` - Base duration in milliseconds
 /// * `user_id` - User ID to check for accommodations
 /// * `db` - Database pool
-/// 
+///
 /// # Returns
 /// Adjusted duration in milliseconds
 pub fn get_adjusted_duration(
@@ -85,7 +85,13 @@ pub fn get_adjusted_duration(
     user_id: i64,
     db: &r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>,
 ) -> Result<i64, AppError> {
-    let conn = db::conn(db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(db).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
 
     let accommodation: Option<UserAccommodation> = conn
         .query_row(
@@ -108,7 +114,13 @@ pub fn get_adjusted_duration(
             },
         )
         .optional()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     match accommodation {
         Some(acc) => Ok((base_ms as f64 * acc.time_multiplier).round() as i64),
@@ -127,14 +139,24 @@ pub async fn create_accommodation(
 ) -> Result<Json<UserAccommodation>, AppError> {
     // Check admin permission
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden",
+        ));
     }
 
     // Validate request
     req.validate()
         .map_err(|e| AppError::new(StatusCode::BAD_REQUEST, "bad_request", e))?;
 
-    let conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(&state.db).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
     let now = now_ms();
 
     // Check if user exists
@@ -147,10 +169,20 @@ pub async fn create_accommodation(
                 Ok(count > 0)
             },
         )
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     if !user_exists {
-        return Err(AppError::new(StatusCode::NOT_FOUND, "not_found", "User not found"));
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "User not found",
+        ));
     }
 
     // Get existing accommodation or create new
@@ -175,7 +207,13 @@ pub async fn create_accommodation(
             },
         )
         .optional()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     let mut accommodation = existing.unwrap_or_else(|| {
         let mut acc = UserAccommodation::default_for_user(user_id);
@@ -220,7 +258,13 @@ pub async fn create_accommodation(
             accommodation.updated_at_ms,
         ],
     )
-    .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    .map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
 
     Ok(Json(accommodation))
 }
@@ -233,10 +277,20 @@ pub async fn get_accommodation(
 ) -> Result<Json<UserAccommodation>, AppError> {
     // Admin can view any, users can view their own
     if ctx.role != Role::Admin && ctx.user_id != user_id {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden",
+        ));
     }
 
-    let conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(&state.db).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
 
     let accommodation: Option<UserAccommodation> = conn
         .query_row(
@@ -259,7 +313,13 @@ pub async fn get_accommodation(
             },
         )
         .optional()
-        .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+        .map_err(|e| {
+            AppError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                e.to_string(),
+            )
+        })?;
 
     match accommodation {
         Some(acc) => Ok(Json(acc)),
@@ -275,16 +335,32 @@ pub async fn delete_accommodation(
 ) -> Result<Json<serde_json::Value>, AppError> {
     // Check admin permission
     if ctx.role != Role::Admin {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden"));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden",
+        ));
     }
 
-    let conn = db::conn(&state.db).map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    let conn = db::conn(&state.db).map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
 
     conn.execute(
         "DELETE FROM user_accommodations WHERE user_id = ?1",
         params![user_id],
     )
-    .map_err(|e| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))?;
+    .map_err(|e| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            e.to_string(),
+        )
+    })?;
 
     Ok(Json(serde_json::json!({ "success": true })))
 }
@@ -292,9 +368,15 @@ pub async fn delete_accommodation(
 /// Create the accommodations router
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/admin/user/:user_id/accommodation", post(create_accommodation))
+        .route(
+            "/admin/user/:user_id/accommodation",
+            post(create_accommodation),
+        )
         .route("/admin/user/:user_id/accommodation", get(get_accommodation))
-        .route("/admin/user/:user_id/accommodation", delete(delete_accommodation))
+        .route(
+            "/admin/user/:user_id/accommodation",
+            delete(delete_accommodation),
+        )
 }
 
 #[cfg(test)]

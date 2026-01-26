@@ -3,10 +3,10 @@ use crate::util::now_ms;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
+use rand_core::{OsRng, RngCore};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use rand_core::{OsRng, RngCore};
 use std::fs;
 
 pub fn router() -> axum::Router<crate::state::AppState> {
@@ -63,10 +63,24 @@ pub struct AnswerResponse {
     mistakes_remaining: i64,
 }
 
-fn require_student(ctx: Option<axum::extract::Extension<crate::models::AuthContext>>) -> Result<crate::models::AuthContext, AppError> {
-    let ctx = ctx.ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "unauthenticated", "Not authenticated."))?.0;
+fn require_student(
+    ctx: Option<axum::extract::Extension<crate::models::AuthContext>>,
+) -> Result<crate::models::AuthContext, AppError> {
+    let ctx = ctx
+        .ok_or_else(|| {
+            AppError::new(
+                StatusCode::UNAUTHORIZED,
+                "unauthenticated",
+                "Not authenticated.",
+            )
+        })?
+        .0;
     if ctx.role != crate::models::Role::Student {
-        return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Forbidden."));
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Forbidden.",
+        ));
     }
     Ok(ctx)
 }
@@ -80,7 +94,11 @@ fn require_request_id(headers: &axum::http::HeaderMap) -> Result<String, AppErro
 
     match v {
         Some(v) if !v.is_empty() => Ok(v),
-        _ => Err(AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Missing X-Request-Id.")),
+        _ => Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Missing X-Request-Id.",
+        )),
     }
 }
 
@@ -125,7 +143,11 @@ pub async fn post_start(
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
     if body.mode != "all" && body.mode != "mistakes" {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Invalid mode."));
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Invalid mode.",
+        ));
     }
 
     // Ensure deck exists
@@ -137,7 +159,11 @@ pub async fn post_start(
         )
         .map_err(internal_err)?;
     if exists != 1 {
-        return Err(AppError::new(StatusCode::NOT_FOUND, "not_found", "Deck not found."));
+        return Err(AppError::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "Deck not found.",
+        ));
     }
 
     // Reuse existing session if any (1 active per (user, deck, mode)).
@@ -156,7 +182,10 @@ pub async fn post_start(
         let sid = uuid::Uuid::new_v4().to_string();
         let seed = {
             let mut b = [0u8; 8];
-            { let mut rng = OsRng; rng.fill_bytes(&mut b); }
+            {
+                let mut rng = OsRng;
+                rng.fill_bytes(&mut b);
+            }
             u64::from_le_bytes(b)
         };
         conn.execute(
@@ -186,7 +215,9 @@ pub async fn post_start(
             .prepare("SELECT question_id FROM training_mistakes WHERE user_id=?1 AND deck_id=?2 ORDER BY last_wrong_at_ms DESC")
             .map_err(internal_err)?;
         let rows = stmt
-            .query_map(params![ctx.user_id, body.deck_id], |r| Ok(r.get::<_, String>(0)?))
+            .query_map(params![ctx.user_id, body.deck_id], |r| {
+                Ok(r.get::<_, String>(0)?)
+            })
             .map_err(internal_err)?;
         let mut v = Vec::new();
         for r in rows {
@@ -231,8 +262,20 @@ pub async fn get_question(
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<QuestionResponse>, AppError> {
     let ctx = require_student(ctx)?;
-    let session_id = q.get("session_id").cloned().ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Missing session_id."))?;
-    let question_id = q.get("question_id").cloned().ok_or_else(|| AppError::new(StatusCode::BAD_REQUEST, "bad_request", "Missing question_id."))?;
+    let session_id = q.get("session_id").cloned().ok_or_else(|| {
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Missing session_id.",
+        )
+    })?;
+    let question_id = q.get("question_id").cloned().ok_or_else(|| {
+        AppError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Missing question_id.",
+        )
+    })?;
 
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
 
@@ -253,10 +296,15 @@ pub async fn get_question(
         .optional()
         .map_err(internal_err)?;
 
-    let (qid, prompt, choices_json) = row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Question not found."))?;
+    let (qid, prompt, choices_json) = row
+        .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Question not found."))?;
     let choices: Vec<String> = serde_json::from_str(&choices_json).map_err(internal_err)?;
 
-    Ok(Json(QuestionResponse { question_id: qid, prompt, choices }))
+    Ok(Json(QuestionResponse {
+        question_id: qid,
+        prompt,
+        choices,
+    }))
 }
 
 pub async fn post_answer(
@@ -301,9 +349,15 @@ pub async fn post_answer(
                 .optional()
                 .map_err(internal_err)?;
 
-            let (correct_json, explanation, q_deck_id) = row.ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "not_found", "Question not found."))?;
+            let (correct_json, explanation, q_deck_id) = row.ok_or_else(|| {
+                AppError::new(StatusCode::NOT_FOUND, "not_found", "Question not found.")
+            })?;
             if q_deck_id != deck_id {
-                return Err(AppError::new(StatusCode::FORBIDDEN, "forbidden", "Question not in this deck."));
+                return Err(AppError::new(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    "Question not in this deck.",
+                ));
             }
 
             let correct_v: Value = serde_json::from_str(&correct_json).map_err(internal_err)?;
@@ -359,8 +413,14 @@ pub async fn post_answer(
 }
 
 fn grade_answer(correct: &Value, answer: &Value) -> bool {
-    let c_type = correct.get("type").and_then(|v| v.as_str()).unwrap_or("single");
-    let a_type = answer.get("type").and_then(|v| v.as_str()).unwrap_or("single");
+    let c_type = correct
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("single");
+    let a_type = answer
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("single");
 
     if c_type != a_type {
         return false;
@@ -404,7 +464,13 @@ pub async fn get_public_decks(
 ) -> Result<Json<Vec<PublicDeckSummary>>, AppError> {
     let dir = state.cfg.training.public_decks_dir.clone();
     let mut out = Vec::new();
-    let entries = fs::read_dir(&dir).map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Cannot read decks dir."))?;
+    let entries = fs::read_dir(&dir).map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Cannot read decks dir.",
+        )
+    })?;
     for e in entries {
         if let Ok(e) = e {
             let p = e.path();
@@ -413,14 +479,37 @@ pub async fn get_public_decks(
             }
             if let Ok(raw) = fs::read_to_string(&p) {
                 if let Ok(v) = serde_json::from_str::<Value>(&raw) {
-                    let deck_id = v.get("deck_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                    let tags: Vec<String> = v.get("tags").and_then(|x| x.as_array())
-                        .map(|arr| arr.iter().filter_map(|t| t.as_str().map(|s| s.to_string())).collect())
+                    let deck_id = v
+                        .get("deck_id")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let title = v
+                        .get("title")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let tags: Vec<String> = v
+                        .get("tags")
+                        .and_then(|x| x.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|t| t.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
                         .unwrap_or_else(|| Vec::new());
-                    let qcount = v.get("questions").and_then(|x| x.as_array()).map(|a| a.len()).unwrap_or(0);
+                    let qcount = v
+                        .get("questions")
+                        .and_then(|x| x.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0);
                     if !deck_id.is_empty() && !title.is_empty() && qcount > 0 {
-                        out.push(PublicDeckSummary { deck_id, title, tags, question_count: qcount });
+                        out.push(PublicDeckSummary {
+                            deck_id,
+                            title,
+                            tags,
+                            question_count: qcount,
+                        });
                     }
                 }
             }
@@ -434,7 +523,13 @@ pub async fn get_deck(
     Path(deck_id): Path<String>,
 ) -> Result<(axum::http::HeaderMap, String), AppError> {
     let dir = state.cfg.training.public_decks_dir.clone();
-    let entries = fs::read_dir(&dir).map_err(|_| AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Cannot read decks dir."))?;
+    let entries = fs::read_dir(&dir).map_err(|_| {
+        AppError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Cannot read decks dir.",
+        )
+    })?;
     for e in entries {
         if let Ok(e) = e {
             let p = e.path();
@@ -446,7 +541,10 @@ pub async fn get_deck(
                     if v.get("deck_id").and_then(|x| x.as_str()) == Some(deck_id.as_str()) {
                         // serve exact JSON (validated in UI). No secrets beyond training.
                         let mut headers = axum::http::HeaderMap::new();
-                        headers.insert("content-type", "application/json; charset=utf-8".parse().unwrap());
+                        headers.insert(
+                            "content-type",
+                            "application/json; charset=utf-8".parse().unwrap(),
+                        );
                         headers.insert("cache-control", "no-store".parse().unwrap());
                         return Ok((headers, raw));
                     }
@@ -454,7 +552,11 @@ pub async fn get_deck(
             }
         }
     }
-    Err(AppError::new(StatusCode::NOT_FOUND, "not_found", "Deck not found."))
+    Err(AppError::new(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "Deck not found.",
+    ))
 }
 
 #[derive(Debug, Serialize)]
@@ -467,10 +569,20 @@ pub struct ImageAllowlistResponse {
 pub async fn get_image_allowlist(
     State(state): State<crate::state::AppState>,
 ) -> Result<Json<ImageAllowlistResponse>, AppError> {
-    let mut hosts: std::collections::HashSet<String> = state.cfg.training.image_allowlist_hosts.iter().cloned().collect();
+    let mut hosts: std::collections::HashSet<String> = state
+        .cfg
+        .training
+        .image_allowlist_hosts
+        .iter()
+        .cloned()
+        .collect();
     let conn = crate::db::conn(&state.db).map_err(internal_err)?;
-    let mut stmt = conn.prepare("SELECT host FROM allowlist_images").map_err(internal_err)?;
-    let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(internal_err)?;
+    let mut stmt = conn
+        .prepare("SELECT host FROM allowlist_images")
+        .map_err(internal_err)?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(internal_err)?;
     for row in rows {
         if let Ok(h) = row {
             hosts.insert(h);
@@ -486,5 +598,9 @@ pub async fn get_image_allowlist(
 }
 
 fn internal_err<E: std::fmt::Debug>(_e: E) -> AppError {
-    AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+    AppError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "Internal error.",
+    )
 }

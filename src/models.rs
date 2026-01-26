@@ -23,7 +23,13 @@ pub fn get_visible_tabs(role: &Role) -> Vec<String> {
     match role {
         Role::Student => vec!["exams".into(), "training".into()],
         Role::Grader => vec!["exams".into(), "training".into(), "grading".into()],
-        Role::Admin => vec!["exams".into(), "training".into(), "admin".into(), "alerts".into(), "users".into()],
+        Role::Admin => vec![
+            "exams".into(),
+            "training".into(),
+            "admin".into(),
+            "alerts".into(),
+            "users".into(),
+        ],
     }
 }
 
@@ -43,7 +49,6 @@ pub struct LoginRequest {
     pub identifier: String,
     pub password: String,
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MfaSetupResponse {
@@ -82,7 +87,6 @@ pub struct LoginResponse {
     pub mfa_backup_codes: Option<Vec<String>>,
 }
 
-
 #[derive(Debug, Clone, Serialize)]
 pub struct OkResponse {
     pub ok: bool,
@@ -94,6 +98,8 @@ pub struct SetupStatus {
     pub message: String,
 }
 
+/// Request body for first-time admin setup
+/// Changed from email to username since SMTP is not configured initially
 #[derive(Debug, Clone, Deserialize)]
 pub struct SetupAdminRequest {
     pub username: String,
@@ -191,7 +197,6 @@ pub struct ClientRuntimeConfig {
     pub max_request_body_bytes: u64,
     pub environment: String,
 }
-
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ReadyResponse {
@@ -315,7 +320,6 @@ pub struct AutosaveResponse {
     pub server_now_ms: i64,
     pub request_id: String,
 }
-
 
 #[derive(Debug, Deserialize)]
 pub struct EventRequest {
