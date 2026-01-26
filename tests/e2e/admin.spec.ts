@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { LoginPage } from './pages/login.page';
 import { AdminPage } from './pages/admin.page';
-import { TEST_USERS, SAMPLE_COHORT, SAMPLE_MEMBERS_CSV, SAMPLE_QCM_JSON, SAMPLE_QCM_CSV } from './fixtures/test-data';
+import { TEST_USERS, SAMPLE_MEMBERS_CSV, SAMPLE_QCM_JSON, SAMPLE_QCM_CSV } from './fixtures/test-data';
 
 test.describe('Admin Flow Tests', () => {
   let loginPage: LoginPage;
@@ -129,7 +129,7 @@ test.describe('Admin Flow Tests', () => {
     }
   });
 
-  test('should export QCM', async ({ page }) => {
+  test('should export QCM', async () => {
     // This test assumes there's at least one QCM to export
     const examTitle = 'Sample Exam';
     
@@ -180,7 +180,7 @@ test.describe('Admin Flow Tests', () => {
     expect(isAnalytics).toBe(true);
   });
 
-  test('should create access link', async ({ page }) => {
+  test('should create access link', async () => {
     const cohortName = `Access Link Cohort ${Date.now()}`;
     
     // Create a cohort first
@@ -196,7 +196,7 @@ test.describe('Admin Flow Tests', () => {
     }
   });
 
-  test('should generate QR code for access link', async ({ page }) => {
+  test('should generate QR code for access link', async () => {
     const cohortName = `QR Code Cohort ${Date.now()}`;
     
     // Create cohort and access link

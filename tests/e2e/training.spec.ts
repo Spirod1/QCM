@@ -168,8 +168,6 @@ test.describe('Training Flow Tests', () => {
     const nextButton = page.locator('button:has-text("Next"), button:has-text("Continue")');
     
     if (await nextButton.count() > 0 && await nextButton.isEnabled()) {
-      const currentQuestion = await page.locator('.question-text, .question').first().textContent();
-      
       await nextButton.click();
       await page.waitForTimeout(1000);
       

@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { LoginPage } from './pages/login.page';
 import { ExamPage } from './pages/exam.page';
-import { AdminPage } from './pages/admin.page';
 import { TEST_USERS } from './fixtures/test-data';
 
 test.describe('Exam Flow Tests', () => {
@@ -153,9 +152,6 @@ test.describe('Exam Flow Tests', () => {
     const nextButton = page.locator('button:has-text("Next"), button:has-text("Suivant")');
     
     if (await nextButton.count() > 0) {
-      // Get current question
-      const initialQuestion = await page.locator('.question-text, .question').first().textContent();
-      
       // Navigate to next
       await examPage.goToNextQuestion();
       await page.waitForTimeout(500);

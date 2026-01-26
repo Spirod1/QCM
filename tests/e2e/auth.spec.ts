@@ -23,7 +23,7 @@ test.describe('Authentication Tests', () => {
     expect(page.url()).not.toContain('/login');
   });
 
-  test('should login with email', async ({ page }) => {
+  test('should login with email', async () => {
     const user = TEST_USERS.student;
     
     await loginPage.loginWithEmail(user.email, user.password);
@@ -33,7 +33,7 @@ test.describe('Authentication Tests', () => {
     expect(isLoggedIn).toBe(true);
   });
 
-  test('should login with student_id', async ({ page }) => {
+  test('should login with student_id', async () => {
     const user = TEST_USERS.student;
     
     if (user.studentId) {
@@ -150,11 +150,6 @@ test.describe('Authentication Tests', () => {
     // Verify logged in
     const isLoggedIn = await loginPage.isLoggedIn();
     expect(isLoggedIn).toBe(true);
-    
-    // Grader may have access to grading features
-    const hasGraderFeatures = await loginPage.isTabVisible('Grade') || 
-                              await loginPage.isTabVisible('Grading') ||
-                              await loginPage.isTabVisible('Analytics');
     
     // This is role-dependent, just verify they can log in
     expect(isLoggedIn).toBe(true);
