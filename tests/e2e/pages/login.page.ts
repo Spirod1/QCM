@@ -3,10 +3,11 @@ import { Page, Locator, expect } from '@playwright/test';
 /**
  * Login Page Object
  * Handles all login-related interactions
+ * Updated for unified login (no role selector)
  */
 export class LoginPage {
   readonly page: Page;
-  readonly usernameInput: Locator;
+  readonly identifierInput: Locator;
   readonly passwordInput: Locator;
   readonly loginButton: Locator;
   readonly errorMessage: Locator;
@@ -15,11 +16,12 @@ export class LoginPage {
   constructor(page: Page) {
     this.page = page;
     // Adjust these selectors based on actual HTML structure
-    this.usernameInput = page.locator('input[name="username"], input[type="text"]').first();
-    this.passwordInput = page.locator('input[name="password"], input[type="password"]').first();
+    // Unified login uses a single identifier field (no role selector)
+    this.identifierInput = page.locator('input[name="username"], input[id="loginUser"], input[type="text"]').first();
+    this.passwordInput = page.locator('input[name="password"], input[id="loginPass"], input[type="password"]').first();
     this.loginButton = page.locator('button[type="submit"], button:has-text("Login"), button:has-text("Se connecter")').first();
-    this.errorMessage = page.locator('.error, .alert-error, [role="alert"]');
-    this.setupAdminButton = page.locator('button:has-text("Setup"), button:has-text("Create Admin")');
+    this.errorMessage = page.locator('.error, .alert-error, .alert.danger, [role="alert"]');
+    this.setupAdminButton = page.locator('button:has-text("Setup"), button:has-text("Create Admin"), button:has-text("Créer le compte administrateur")');
   }
 
   /**
@@ -30,17 +32,17 @@ export class LoginPage {
   }
 
   /**
-   * Navigate to admin login page
+   * Navigate to admin login page (deprecated - redirects to unified login)
    */
   async gotoAdminLogin() {
     await this.page.goto('/admin');
   }
 
   /**
-   * Login with username and password
+   * Login with username and password (unified login - auto-detects role)
    */
-  async login(username: string, password: string) {
-    await this.usernameInput.fill(username);
+  async login(identifier: string, password: string) {
+    await this.identifierInput.fill(identifier);
     await this.passwordInput.fill(password);
     await this.loginButton.click();
     // Wait for navigation to complete
@@ -48,41 +50,42 @@ export class LoginPage {
   }
 
   /**
-   * Login with email
+   * Login with email (same as login - unified endpoint accepts email, username, or student_id)
    */
   async loginWithEmail(email: string, password: string) {
-    await this.usernameInput.fill(email);
-    await this.passwordInput.fill(password);
-    await this.loginButton.click();
-    await this.page.waitForLoadState('networkidle');
+    await this.login(email, password);
   }
 
   /**
-   * Login with student ID
+   * Login with student ID (same as login - unified endpoint accepts email, username, or student_id)
    */
   async loginWithStudentId(studentId: string, password: string) {
-    await this.usernameInput.fill(studentId);
-    await this.passwordInput.fill(password);
-    await this.loginButton.click();
-    await this.page.waitForLoadState('networkidle');
+    await this.login(studentId, password);
   }
 
   /**
    * Setup first admin (when database is empty)
    */
-  async setupFirstAdmin(username: string, email: string, password: string) {
-    // Navigate to setup page
-    await this.page.goto('/setup/admin');
+  async setupFirstAdmin(email: string, password: string) {
+    // Check if we're already on setup page or navigate
+    const currentUrl = this.page.url();
+    if (!currentUrl.includes('/setup') && !await this.setupAdminButton.isVisible().catch(() => false)) {
+      // Try to navigate to root, which should show setup if needed
+      await this.page.goto('/');
+      await this.page.waitForLoadState('networkidle');
+    }
     
     // Fill in admin details
-    await this.page.locator('input[name="username"]').fill(username);
-    await this.page.locator('input[name="email"]').fill(email);
-    await this.page.locator('input[name="password"]').fill(password);
+    const emailInput = this.page.locator('input[id="setupEmail"], input[type="email"]').first();
+    const passwordInput = this.page.locator('input[id="setupPassword"], input[type="password"]').first();
+    const confirmPasswordInput = this.page.locator('input[id="setupConfirmPassword"]').first();
     
-    // Confirm password if required
-    const confirmPassword = this.page.locator('input[name="confirm_password"], input[name="password_confirm"]');
-    if (await confirmPassword.count() > 0) {
-      await confirmPassword.fill(password);
+    await emailInput.fill(email);
+    await passwordInput.fill(password);
+    
+    // Confirm password if field exists
+    if (await confirmPasswordInput.count() > 0) {
+      await confirmPasswordInput.fill(password);
     }
     
     await this.setupAdminButton.click();

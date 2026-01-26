@@ -39,7 +39,7 @@ cd QCM
 # Build (release mode with optimizations)
 cargo build --release
 
-# Initialize database and create admin account
+# Initialize database (no default accounts for security)
 ./scripts/init.bat  # Windows
 ./scripts/init.sh   # Linux/macOS
 
@@ -50,14 +50,30 @@ cargo build --release
 
 Server runs at: `http://localhost:8080`
 
-### Default Accounts
+### First Launch - Admin Setup
 
-After initialization:
-- **Admin**: `admin / admin123!`
-- **Grader**: `grader / grader123!`
-- **Student**: `student / student123!`
+For security, no default accounts are created during initialization.
 
-**⚠️ Change these passwords in production!**
+**On first launch:**
+1. Open your browser to `http://localhost:8080` (or `https://localhost:8443` if TLS enabled)
+2. The interface will automatically display a "Welcome! 🎓" form
+3. Create your administrator account by providing:
+   - **Email**: your email address
+   - **Password**: a strong password (min. 8 characters)
+4. Once created, you'll be automatically logged in as administrator
+
+**⚠️ Important**: Choose a strong password on first launch. This admin account has full privileges on the platform.
+
+**Development mode with test accounts:**
+
+To create test accounts with sample exams:
+```bash
+# Windows
+.\scripts\init.ps1 -AdminUser admin -AdminPass admin123! -GraderUser grader -GraderPass grader123! -StudentUser student -StudentPass student123! -WithExamples
+
+# Linux/macOS (if init.sh supports these args, otherwise use cargo run -- init --admin-user admin ...)
+cargo run --release -- --config config/config.toml init --admin-user admin --admin-pass admin123! --grader-user grader --grader-pass grader123! --student-user student --student-pass student123! --with-examples true
+```
 
 ## 📚 Documentation
 
