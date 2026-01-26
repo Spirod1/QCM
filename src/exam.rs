@@ -3048,12 +3048,14 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
         "MATCH" => {
             // Matching: partial credit based on correct pairs
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-            let correct_pairs = correct.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            let empty_pairs = vec![];
+            let correct_pairs = correct.get("match_pairs").and_then(|v| v.as_array()).unwrap_or(&empty_pairs);
             if correct_pairs.is_empty() {
                 return Ok(0);
             }
             
-            let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            let empty_student_pairs = vec![];
+            let student_pairs = student_ans.get("pairs").and_then(|v| v.as_array()).unwrap_or(&empty_student_pairs);
             
             let correct_count = correct_pairs.iter()
                 .filter(|cp| {
@@ -3072,12 +3074,14 @@ pub(crate) fn score_question(qtype: &str, answer_key_json: &str, weight_milli: i
         "FILL" => {
             // Fill in the blank: all blanks must be correct
             let correct = serde_json::from_str::<Value>(answer_key_json).unwrap_or(json!({}));
-            let correct_blanks = correct.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            let empty_blanks = vec![];
+            let correct_blanks = correct.get("fill_blanks").and_then(|v| v.as_array()).unwrap_or(&empty_blanks);
             if correct_blanks.is_empty() {
                 return Ok(0);
             }
             
-            let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&vec![]);
+            let empty_student_blanks = vec![];
+            let student_blanks = student_ans.get("blanks").and_then(|v| v.as_array()).unwrap_or(&empty_student_blanks);
             if student_blanks.len() != correct_blanks.len() {
                 return Ok(0);
             }

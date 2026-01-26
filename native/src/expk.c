@@ -53,6 +53,7 @@ int qcm_expk_extract_block(
 
     size_t manifest_len = (size_t)manifest_len_u32;
     size_t blocks_count = (size_t)blocks_count_u32;
+    (void)blocks_count;  // Suppress unused variable warning
 
     if (block_index >= blocks_count_u32) {
         return QCM_EXPK_OUT_OF_RANGE;
