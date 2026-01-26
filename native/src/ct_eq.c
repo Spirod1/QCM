@@ -26,7 +26,7 @@ int qcm_ct_eq_32(const uint8_t* a, const uint8_t* b) {
 
 // Constant-time comparison for arbitrary length
 // Returns 1 if equal, 0 otherwise
-__attribute__((noinline))
+QCM_NOINLINE
 int ct_compare_bytes(const uint8_t* a, const uint8_t* b, size_t len) {
     if (!a || !b) return 0;
     volatile uint8_t diff = 0;
@@ -41,7 +41,7 @@ int ct_compare_bytes(const uint8_t* a, const uint8_t* b, size_t len) {
 }
 
 // Constant-time comparison for 32-byte values (tokens, hashes)
-__attribute__((noinline))
+QCM_NOINLINE
 int ct_compare_32(const uint8_t* a, const uint8_t* b) {
     if (!a || !b) return 0;
     volatile uint64_t diff = 0;

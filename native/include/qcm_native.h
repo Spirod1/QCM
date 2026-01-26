@@ -4,6 +4,23 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// =====================
+// Compiler compatibility macros
+// =====================
+#if defined(_MSC_VER)
+    // Microsoft Visual C++
+    #define QCM_NOINLINE __declspec(noinline)
+    #define QCM_MEMORY_BARRIER() _ReadWriteBarrier()
+    #include <intrin.h>
+#elif defined(__GNUC__) || defined(__clang__)
+    // GCC / Clang
+    #define QCM_NOINLINE __attribute__((noinline))
+    #define QCM_MEMORY_BARRIER() __asm__ __volatile__("" ::: "memory")
+#else
+    #define QCM_NOINLINE
+    #define QCM_MEMORY_BARRIER() ((void)0)
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

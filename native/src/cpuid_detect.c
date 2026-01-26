@@ -1,5 +1,4 @@
-#include <stdint.h>
-#include <stdbool.h>
+#include "qcm_native.h"
 
 typedef struct {
     bool has_avx2;
@@ -11,17 +10,30 @@ typedef struct {
 static CpuFeatures g_cpu_features = {0};
 static bool g_cpu_detected = false;
 
+#if defined(_MSC_VER)
+    #include <intrin.h>
+    static void cpuid(int info[4], int leaf, int subleaf) {
+        __cpuidex(info, leaf, subleaf);
+    }
+#elif defined(__GNUC__) || defined(__clang__)
+    #include <cpuid.h>
+    static void cpuid(int info[4], int leaf, int subleaf) {
+        __cpuid_count(leaf, subleaf, info[0], info[1], info[2], info[3]);
+    }
+#else
+    static void cpuid(int info[4], int leaf, int subleaf) {
+        (void)leaf; (void)subleaf;
+        info[0] = info[1] = info[2] = info[3] = 0;
+    }
+#endif
+
 void qcm_detect_cpu_features(void) {
     if (g_cpu_detected) return;
     
-    uint32_t eax, ebx, ecx, edx;
+    int info[4];
+    cpuid(info, 7, 0);
     
-    // Check for AVX2 (CPUID.07H:EBX.AVX2[bit 5])
-    __asm__ __volatile__(
-        "cpuid"
-        : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
-        : "a"(7), "c"(0)
-    );
+    int ebx = info[1];
     
     g_cpu_features.has_avx2 = (ebx >> 5) & 1;
     g_cpu_features.has_avx512f = (ebx >> 16) & 1;
